@@ -86,6 +86,10 @@ If you want support for tracking, forward me the email (ljmerza at gmail) and op
 
 ---
 
+## Installation
+
+Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or copy `custom_components/tracking_numbers` into your Home Assistant `config/custom_components` folder. Restart Home Assistant then go to **Settings → Devices & services → Add integration** and pick **Tracking Numbers**. You'll need the email address and password (an app password for Gmail and most others) plus the IMAP server and port. Add the integration again for each mailbox you want to scan.
+
 ## Options
 
 | Name        | Type    | Requirement  | `default` Description                                                 |
@@ -98,6 +102,8 @@ If you want support for tracking, forward me the email (ljmerza at gmail) and op
 | ssl         | boolean | **Optional** | `true` enable or disable SSL when using IMAP                          |
 | days_old    | number  | **Optional** | `30` how many days of emails to retrieve                              |
 | trackingmore_api_key | string | **Optional** | Enables live delivery status via [TrackingMore](https://www.trackingmore.com/). Leave blank to disable. |
+| scan_interval | number | **Optional** | `30` minutes between email scans (5-1440)                              |
+| max_packages | number | **Optional** | `100` most packages to keep on the sensor (10-500)                     |
 
 ## Live Delivery Status (optional)
 
@@ -139,3 +145,68 @@ JSON fixtures in `.data/` and run `python3 scripts/run_parsers.py` (see the scri
 ## Manual Tracking Numbers
 
 If you have a package that is not captured via email, call the `tracking_numbers.add_manual_tracking_number` service (or use the lovelace card's add button) to save it alongside your parsed deliveries. Provide the target sensor's `entity_id`, the `tracking_number`, and optionally a `link`, `carrier`, `origin`, or `status` string. Use `tracking_numbers.remove_tracking_number` to delete a manual entry or hide a tracking number that was parsed from email.
+
+## Refresh
+
+Packages update on the scan interval but you can call `tracking_numbers.refresh` to check email right away. Pass a sensor's `entity_id` to only refresh that account or leave it empty to refresh every account.
+
+## What You Get
+
+Each email account gets one device with one sensor, `sensor.<email>_tracking_numbers`. The state is how many packages were found and the `packages` attribute has the list the card reads from. Each package has a `tracking_number`, `link`, `carrier` and `origin` plus the status and delivery date attributes above when they're available. `summary` groups the counts by retailer and `last_update` is when the last scan finished.
+
+## How Data Updates
+
+Every scan logs into IMAP, pulls the last `days_old` days of email from the folder, runs every parser over it and then merges in your manual tracking numbers. If live status is turned on it's fetched in the same scan. Manual and hidden tracking numbers are saved to Home Assistant's storage so they survive restarts.
+
+If the mailbox can't be reached the sensor goes unavailable until the next scan works, it doesn't wipe your packages.
+
+## Examples
+
+Get a phone notification when a package shows up
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.user_gmail_com_tracking_numbers
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.state | int(0) > trigger.from_state.state | int(0) }}"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: Package
+      message: "You have {{ trigger.to_state.state }} packages on the way"
+```
+
+Add a package by hand
+
+```yaml
+action: tracking_numbers.add_manual_tracking_number
+data:
+  entity_id: sensor.user_gmail_com_tracking_numbers
+  tracking_number: 1Z9999999999999999
+  carrier: UPS
+  origin: Marketplace order
+```
+
+## Changing the Password or Server
+
+If your email password changes or the app password gets revoked Home Assistant will ask you to reauthenticate, just enter the new password. To move to a different IMAP server, port or SSL setting use **Reconfigure** on the integration, it checks the new settings before saving them. Scan settings, the live status provider and carrier keys are all under **Configure**.
+
+## Troubleshooting
+
+- **Invalid authentication** most providers need an app password instead of your normal one. Gmail, iCloud and Yahoo all have one under the account security settings.
+- **Carrier credentials rejected** shows up under Repairs when USPS, UPS, FedEx or DHL turns down the keys you entered. Fix them under **Configure → Carrier API credentials** and it clears on the next scan.
+- **A package is missing** the parser for that store probably doesn't recognize the email yet. Forward it to me and open an issue.
+- Download diagnostics from the integration page when opening an issue. Email addresses, passwords, API keys and tracking numbers are redacted.
+
+## Known Limitations
+
+- Only reads email over IMAP so it needs a mailbox that supports it, there's no Gmail API or Outlook Graph support.
+- Packages only come from emails the parsers recognize, see the list at the top.
+- Retailer order numbers (Amazon, Chewy and so on) don't get live status since they aren't carrier tracking numbers.
+- The IMAP library isn't async so each scan runs in a worker thread.
+
+## Removing the Integration
+
+Go to **Settings → Devices & services → Tracking Numbers**, open the three dots menu on the account and pick **Delete**. If you installed through HACS you can remove it there afterwards and restart Home Assistant.
