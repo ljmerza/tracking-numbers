@@ -1,0 +1,46 @@
+# Dev tooling only. The integration itself ships from custom_components/ through HACS.
+#
+#   uv venv && uv pip install -r requirements_test.txt
+#   .venv/bin/pytest
+#   .venv/bin/mypy
+#   .venv/bin/ruff check custom_components tests
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--cov=custom_components.tracking_numbers --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["custom_components/tracking_numbers"]
+
+[tool.coverage.report]
+fail_under = 95
+skip_covered = true
+
+[tool.mypy]
+python_version = "3.14"
+files = ["custom_components/tracking_numbers"]
+strict = true
+warn_unreachable = true
+enable_error_code = [
+    "ignore-without-code",
+    "redundant-self",
+    "truthy-iterable",
+]
+
+# imapclient and mail-parser ship no type information (no py.typed)
+[[tool.mypy.overrides]]
+module = ["imapclient.*", "mailparser.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Lint debt the parsers already carry (unused imports, placeholder-less f-strings).
+# Left as is so this config doesn't force a sweep through every retailer parser.
+"custom_components/tracking_numbers/parsers/*" = ["E401", "F401", "F541", "F841"]
