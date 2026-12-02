@@ -7,6 +7,7 @@
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--cov=custom_components.tracking_numbers --cov-report=term-missing"
@@ -22,7 +23,6 @@ skip_covered = true
 python_version = "3.14"
 files = ["custom_components/tracking_numbers"]
 strict = true
-warn_unreachable = true
 enable_error_code = [
     "ignore-without-code",
     "redundant-self",

@@ -1,0 +1,284 @@
+"""Tests for the config flow and options flow."""
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+from imapclient.exceptions import IMAPClientError, LoginError
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.tracking_numbers.const import (
+    CONF_DHL_API_KEY,
+    CONF_PASSWORD,
+    CONF_STATUS_PROVIDER,
+    CONF_TRACKINGMORE_API_KEY,
+    DOMAIN,
+    STATUS_PROVIDER_CARRIERS,
+)
+
+from .conftest import EMAIL, ENTRY_DATA, setup_entry
+
+USER_INPUT = {
+    "email": "New.User@Example.com",
+    "password": "secret",
+    "imap_server": "imap.example.com",
+    "imap_port": 993,
+    "use_ssl": True,
+    "days_old": 14,
+    "folder": "Shipping",
+    "scan_interval": 15,
+    "max_packages": 50,
+    "trackingmore_api_key": "tm-key",
+}
+
+
+@pytest.fixture(autouse=True)
+def no_setup() -> object:
+    """Don't run the real entry setup after the flow creates an entry."""
+    with patch(
+        "custom_components.tracking_numbers.async_setup_entry", return_value=True
+    ) as mock_setup:
+        yield mock_setup
+
+
+async def test_user_flow(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None:
+    """Connection data goes to data, the rest to options."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], dict(USER_INPUT)
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "New.User@Example.com"
+    assert result["result"].unique_id == "new.user@example.com"
+    assert result["data"] == {
+        "email": "New.User@Example.com",
+        "password": "secret",
+        "imap_server": "imap.example.com",
+        "imap_port": 993,
+        "use_ssl": True,
+    }
+    assert result["options"] == {
+        "days_old": 14,
+        "folder": "Shipping",
+        "scan_interval": 15,
+        "max_packages": 50,
+        "trackingmore_api_key": "tm-key",
+    }
+    mock_flow_imap.login.assert_called_once_with("New.User@Example.com", "secret")
+    mock_flow_imap.select_folder.assert_called_once_with("Shipping", readonly=True)
+    mock_flow_imap.logout.assert_called_once()
+
+
+async def test_user_flow_defaults(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None:
+    """Only email and password are needed; the rest takes the defaults."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"email": EMAIL, "password": "secret"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["imap_server"] == "imap.gmail.com"
+    assert result["data"]["imap_port"] == 993
+    assert result["options"]["folder"] == "INBOX"
+    assert result["options"]["days_old"] == 30
+
+
+@pytest.mark.parametrize(
+    ("side_effect", "error"),
+    [
+        (LoginError("nope"), "invalid_auth"),
+        (IMAPClientError("down"), "cannot_connect"),
+        (OSError("refused"), "cannot_connect"),
+    ],
+)
+async def test_user_flow_errors_then_recover(
+    hass: HomeAssistant,
+    mock_flow_imap: MagicMock,
+    side_effect: Exception,
+    error: str,
+) -> None:
+    """Show the error, then create the entry once the login works."""
+    mock_flow_imap.login.side_effect = side_effect
+    mock_flow_imap.logout.side_effect = OSError("already closed")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], dict(USER_INPUT)
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+
+    mock_flow_imap.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], dict(USER_INPUT)
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_user_flow_unknown_error(hass: HomeAssistant) -> None:
+    """An unexpected exception outside the IMAP test shows unknown."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    with patch(
+        "custom_components.tracking_numbers.config_flow.validate_imap_connection",
+        side_effect=RuntimeError("boom"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], dict(USER_INPUT)
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "unknown"}
+
+
+async def test_user_flow_already_configured(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_flow_imap: MagicMock
+) -> None:
+    """The same mailbox can't be added twice (case-insensitive)."""
+    mock_config_entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "email": "USER@example.com"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    mock_flow_imap.login.assert_not_called()
+
+
+async def test_reauth(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_flow_imap: MagicMock
+) -> None:
+    """Reauth tests the new password and saves it."""
+    mock_config_entry.add_to_hass(hass)
+    result = await mock_config_entry.start_reauth_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+    assert result["description_placeholders"]["email"] == EMAIL
+
+    mock_flow_imap.login.side_effect = LoginError("still wrong")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: "wrong"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    mock_flow_imap.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: "new-password"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert mock_config_entry.data[CONF_PASSWORD] == "new-password"
+    mock_flow_imap.login.assert_called_with(EMAIL, "new-password")
+
+
+async def test_reconfigure(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_flow_imap: MagicMock
+) -> None:
+    """Reconfigure tests and saves new IMAP server settings."""
+    mock_config_entry.add_to_hass(hass)
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    new_settings = {"imap_server": "imap.fastmail.com", "imap_port": 143, "use_ssl": False}
+    mock_flow_imap.login.side_effect = IMAPClientError("down")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], new_settings
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+    mock_flow_imap.login.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], new_settings
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert mock_config_entry.data == {**ENTRY_DATA, **new_settings}
+
+
+async def test_options_email_settings(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Scan settings merge into the existing options."""
+    await setup_entry(hass, mock_config_entry)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "email_settings"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "email_settings"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"days_old": 7, "folder": "Orders", "scan_interval": 60, "max_packages": 20},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options == {
+        "days_old": 7,
+        "folder": "Orders",
+        "scan_interval": 60,
+        "max_packages": 20,
+    }
+
+
+async def test_options_status_provider(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """The provider step keeps the other options."""
+    await setup_entry(hass, mock_config_entry)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "status_provider"}
+    )
+    assert result["step_id"] == "status_provider"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_STATUS_PROVIDER: STATUS_PROVIDER_CARRIERS, CONF_TRACKINGMORE_API_KEY: ""},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_STATUS_PROVIDER] == STATUS_PROVIDER_CARRIERS
+    assert mock_config_entry.options["days_old"] == 30
+
+
+async def test_options_carrier_credentials(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Carrier credentials are saved to options."""
+    await setup_entry(hass, mock_config_entry)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "carrier_credentials"}
+    )
+    assert result["step_id"] == "carrier_credentials"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_DHL_API_KEY: "dhl-key"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_DHL_API_KEY] == "dhl-key"
