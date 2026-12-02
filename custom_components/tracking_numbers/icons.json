@@ -1,0 +1,20 @@
+{
+  "entity": {
+    "sensor": {
+      "tracking_numbers": {
+        "default": "mdi:package-variant-closed"
+      }
+    }
+  },
+  "services": {
+    "add_manual_tracking_number": {
+      "service": "mdi:package-variant-plus"
+    },
+    "remove_tracking_number": {
+      "service": "mdi:package-variant-remove"
+    },
+    "refresh": {
+      "service": "mdi:refresh"
+    }
+  }
+}

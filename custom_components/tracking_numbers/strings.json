@@ -15,6 +15,42 @@
           "scan_interval": "Scan interval (minutes)",
           "max_packages": "Maximum packages to store",
           "trackingmore_api_key": "TrackingMore API key (optional, for live delivery status)"
+        },
+        "data_description": {
+          "email": "The email address you log in to your mail server with. Also used to name the sensor.",
+          "password": "Your email password. For Gmail and other accounts with 2-step verification, an app password.",
+          "imap_server": "Host name of your email provider's IMAP server.",
+          "imap_port": "IMAP port, usually 993 with SSL.",
+          "use_ssl": "Connect with SSL/TLS. Leave this on unless your server only offers plain IMAP.",
+          "days_old": "How many days back to look for shipping emails on each scan.",
+          "folder": "The mail folder to scan, e.g. INBOX.",
+          "scan_interval": "Minutes between email scans (5-1440).",
+          "max_packages": "The most packages to keep on the sensor (10-500).",
+          "trackingmore_api_key": "Optional. Turns on live delivery status through TrackingMore."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-enter email password",
+        "description": "The email server rejected the password for {email}. Enter the current password (or app password).",
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "The new password or app password for {email}."
+        }
+      },
+      "reconfigure": {
+        "title": "Change IMAP server settings",
+        "description": "Update the IMAP server for {email}. The new settings are tested before they're saved.",
+        "data": {
+          "imap_server": "IMAP Server",
+          "imap_port": "IMAP Port",
+          "use_ssl": "Use SSL"
+        },
+        "data_description": {
+          "imap_server": "Host name of your email provider's IMAP server.",
+          "imap_port": "IMAP port, usually 993 with SSL.",
+          "use_ssl": "Connect with SSL/TLS. Leave this on unless your server only offers plain IMAP."
         }
       }
     },
@@ -25,7 +61,9 @@
       "unknown": "Unexpected error occurred"
     },
     "abort": {
-      "already_configured": "This email account is already configured"
+      "already_configured": "This email account is already configured",
+      "reauth_successful": "Re-authentication was successful",
+      "reconfigure_successful": "Re-configuration was successful"
     }
   },
   "options": {
@@ -45,6 +83,12 @@
           "folder": "Email folder to monitor",
           "scan_interval": "Scan interval (minutes)",
           "max_packages": "Maximum packages to store"
+        },
+        "data_description": {
+          "days_old": "How many days back to look for shipping emails on each scan.",
+          "folder": "The mail folder to scan, e.g. INBOX.",
+          "scan_interval": "Minutes between email scans (5-1440).",
+          "max_packages": "The most packages to keep on the sensor (10-500)."
         }
       },
       "status_provider": {
@@ -53,6 +97,10 @@
         "data": {
           "status_provider": "Status provider",
           "trackingmore_api_key": "TrackingMore API key (only for the TrackingMore provider)"
+        },
+        "data_description": {
+          "status_provider": "Where live delivery status comes from. None only reads tracking numbers out of email.",
+          "trackingmore_api_key": "Your TrackingMore API key. Each new tracking number costs one credit."
         }
       },
       "carrier_credentials": {
@@ -66,8 +114,50 @@
           "fedex_client_id": "FedEx API key",
           "fedex_client_secret": "FedEx secret key",
           "dhl_api_key": "DHL API key"
+        },
+        "data_description": {
+          "usps_client_id": "From an app at developers.usps.com with the Tracking API added.",
+          "usps_client_secret": "The secret for the USPS consumer key.",
+          "ups_client_id": "From an app at developer.ups.com.",
+          "ups_client_secret": "The secret for the UPS client ID.",
+          "fedex_client_id": "From a Track API project at developer.fedex.com.",
+          "fedex_client_secret": "The secret key for the FedEx API key.",
+          "dhl_api_key": "From the Shipment Tracking - Unified API at developer.dhl.com."
         }
       }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "tracking_numbers": {
+        "name": "Tracking Numbers"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "The email server rejected the login for {email}."
+    },
+    "update_failed": {
+      "message": "Error communicating with email server: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} is not a Tracking Numbers sensor."
+    },
+    "entry_not_loaded": {
+      "message": "The email account behind {entity_id} isn't loaded."
+    },
+    "tracking_number_required": {
+      "message": "A tracking number is required."
+    },
+    "no_loaded_entries": {
+      "message": "No Tracking Numbers email account is loaded."
+    }
+  },
+  "issues": {
+    "carrier_auth_failed": {
+      "title": "{carrier} rejected the API credentials",
+      "description": "The {carrier} API rejected the credentials set for the {email} Tracking Numbers account, so live delivery status for {carrier} packages is off. Update them under Settings → Devices & services → Tracking Numbers → Configure → Carrier API credentials (or clear them to stop using {carrier}). This issue goes away on the next successful lookup."
     }
   },
   "services": {
@@ -112,6 +202,16 @@
         "entity_id": {
           "name": "Target sensor",
           "description": "Tracking Numbers sensor that should remove the entry"
+        }
+      }
+    },
+    "refresh": {
+      "name": "Refresh",
+      "description": "Scan email for new tracking numbers now instead of waiting for the next scan.",
+      "fields": {
+        "entity_id": {
+          "name": "Target sensor",
+          "description": "Only refresh this Tracking Numbers sensor's account. Leave empty to refresh all of them."
         }
       }
     }

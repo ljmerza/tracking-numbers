@@ -10,9 +10,13 @@ from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 from imapclient import IMAPClient
+from imapclient.exceptions import LoginError
 from mailparser import parse_from_bytes
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.storage import Store
@@ -70,45 +74,54 @@ from .parsers.delivery_date import (
     extract_delivery_dates,
 )
 from .trackingmore import TrackingMoreClient
-from .carriers import build_carrier_clients
+from .carriers import CarrierClient, build_carrier_clients
 
 _LOGGER = logging.getLogger(__name__)
 
+type TrackingNumbersConfigEntry = ConfigEntry[TrackingNumbersCoordinator]
 
-class TrackingNumbersCoordinator(DataUpdateCoordinator):
+
+class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator to manage tracking numbers data updates."""
+
+    config_entry: TrackingNumbersConfigEntry
 
     def __init__(
         self,
         hass: HomeAssistant,
-        entry_id: str,
-        config: dict[str, Any],
-        options: dict[str, Any],
+        entry: TrackingNumbersConfigEntry,
     ) -> None:
         """Initialize the coordinator."""
-        self.config = config
-        self.options = options
-        self.entry_id = entry_id
+        self.config: dict[str, Any] = dict(entry.data)
+        self.options: dict[str, Any] = dict(entry.options)
+        self.entry_id = entry.entry_id
 
         # Storage for package persistence
-        self.store = Store(hass, version=1, key=f"{DOMAIN}_{entry_id}")
-        self.stored_data = {}
+        self.store: Store[dict[str, Any]] = Store(
+            hass, version=1, key=f"{DOMAIN}_{entry.entry_id}"
+        )
+        self.stored_data: dict[str, Any] = {}
 
         # Carrier-direct clients, built lazily and cached so their OAuth tokens
         # persist across poll cycles. Credentials are fixed per config entry (an
         # options change reloads the entry, recreating the coordinator).
-        self._carrier_clients: dict[str, Any] | None = None
+        self._carrier_clients: dict[str, CarrierClient] | None = None
 
-        # Get scan interval from options
-        scan_interval_minutes = options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        # Scan interval from options, falling back to what was set at setup
+        scan_interval_minutes = self._setting(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         update_interval = timedelta(minutes=scan_interval_minutes)
 
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{config[CONF_EMAIL]}",
+            config_entry=entry,
+            name=f"{DOMAIN}_{self.config[CONF_EMAIL]}",
             update_interval=update_interval,
         )
+
+    def _setting(self, key: str, default: Any) -> Any:
+        """Read a setting from options, then entry data, then the default."""
+        return self.options.get(key, self.config.get(key, default))
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch tracking numbers from email."""
@@ -145,9 +158,19 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
                 "last_update": datetime.now().isoformat(),
             }
 
+        except LoginError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_auth",
+                translation_placeholders={"email": self.config[CONF_EMAIL]},
+            ) from err
         except Exception as err:
-            _LOGGER.error("Error fetching tracking numbers: %s", err)
-            raise UpdateFailed(f"Error communicating with email server: {err}") from err
+            # DataUpdateCoordinator logs the first failure and the recovery once
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     def _fetch_and_parse_emails(self) -> list[dict[str, Any]]:
         """Fetch emails and parse tracking numbers (blocking operation)."""
@@ -157,17 +180,13 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         use_ssl = self.config.get(CONF_USE_SSL, True)
         email = self.config[CONF_EMAIL]
         password = self.config[CONF_PASSWORD]
-        folder = self.options.get(
-            CONF_EMAIL_FOLDER, self.config.get(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
-        )
-        days_old_setting = self.options.get(
-            CONF_DAYS_OLD, self.config.get(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
-        )
+        folder = self._setting(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
+        days_old_setting = self._setting(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
         days_old = max(1, days_old_setting)
 
         # Date range for email search
         search_date = date.today() - timedelta(days=days_old)
-        flag = [u'SINCE', search_date]
+        flag: list[Any] = [u'SINCE', search_date]
 
         _LOGGER.info("Connecting to IMAP server: %s:%s (SSL: %s)", imap_server, imap_port, use_ssl)
         _LOGGER.info("Email: %s, Folder: %s, Days: %s", email, folder, days_old)
@@ -184,12 +203,16 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
             server.select_folder(folder, readonly=True)
             _LOGGER.info("Folder selected successfully")
         except Exception as err:
-            _LOGGER.error("IMAP login error: %s", err)
-            server.logout()
+            # Re-raised: the coordinator reports it (once) and reauth handles LoginError
+            _LOGGER.debug("IMAP login error: %s", err)
+            try:
+                server.logout()
+            except Exception:  # pylint: disable=broad-except
+                pass
             raise
 
         # Fetch emails
-        emails = []
+        emails: list[dict[str, Any]] = []
         try:
             _LOGGER.debug("Searching for emails with flag: %s", flag)
             messages = server.search(flag)
@@ -220,18 +243,25 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
                     _LOGGER.warning("Email parse error: %s", err)
 
         except Exception as err:
-            _LOGGER.error("IMAP fetch error: %s", err)
+            # Fail the update instead of returning a partial (or empty) scan, which
+            # would drop every package until the next good scan
+            _LOGGER.debug("IMAP fetch error: %s", err)
+            raise
         finally:
-            server.logout()
+            try:
+                server.logout()
+            except Exception:  # pylint: disable=broad-except
+                pass
 
         # Parse emails for tracking numbers
-        all_tracking_numbers = {}
+        all_tracking_numbers: dict[str, list[Any]] = {}
         for ATTR, EMAIL_DOMAIN, parser in parsers:
             all_tracking_numbers[ATTR] = []
 
         _LOGGER.info("Parsing %d emails for tracking numbers", len(emails))
 
         # User's timezone, for resolving "today"/"Thursday" in delivery dates
+        local_tz: ZoneInfo | None
         try:
             local_tz = ZoneInfo(self.hass.config.time_zone)
         except Exception:  # pylint: disable=broad-except
@@ -241,7 +271,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         for email in emails:
             email_from = email[EMAIL_ATTR_FROM]
             delivered_at = email.get(EMAIL_ATTR_DATE)
-            email_dates = None
+            email_dates: dict[str, str] | None = None
 
             if isinstance(email_from, (list, tuple)):
                 email_from = ''.join(list(email_from[0]))
@@ -281,14 +311,14 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         return packages
 
     def _convert_to_packages(
-        self, all_tracking_numbers: dict[str, list]
+        self, all_tracking_numbers: dict[str, list[Any]]
     ) -> list[dict[str, Any]]:
         """Convert nested tracking numbers to flat packages array."""
         hidden_numbers = set(self.stored_data.get(STORE_KEY_HIDDEN_TRACKING_NUMBERS, []))
-        known_packages = self.stored_data.get("packages", {})
-        max_packages = self.options.get(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES)
+        known_packages: dict[str, dict[str, Any]] = self.stored_data.get("packages", {})
+        max_packages: int = self._setting(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES)
 
-        packages = []
+        ranked: list[tuple[int, dict[str, Any]]] = []
         now = datetime.now().isoformat()
         latest_dates = self._latest_delivery_dates(all_tracking_numbers)
 
@@ -385,15 +415,15 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
                 if delivered:
                     pkg_info[ATTR_DELIVERED_DATE] = delivered
 
-                packages.append((self._parser_rank(ATTR, EMAIL_DOMAIN), pkg_info))
+                ranked.append((self._parser_rank(ATTR, EMAIL_DOMAIN), pkg_info))
 
                 # Update known packages
                 known_packages[tracking_number] = pkg_info
 
         # Deduplicate by tracking_number. A store's parser beats a carrier's, which
         # beats generic (the store knows the order); the others fill in gaps.
-        seen = {}
-        for _, pkg in sorted(packages, key=lambda ranked: ranked[0]):
+        seen: dict[str, dict[str, Any]] = {}
+        for _, pkg in sorted(ranked, key=lambda item: item[0]):
             tracking_number = pkg['tracking_number']
             kept = seen.get(tracking_number)
             if kept is None:
@@ -431,7 +461,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
 
     @staticmethod
     def _latest_delivery_dates(
-        all_tracking_numbers: dict[str, list]
+        all_tracking_numbers: dict[str, list[Any]]
     ) -> dict[str, dict[str, str]]:
         """Per tracking number, each delivery date from the newest email that has one."""
         latest: dict[str, dict[str, tuple[str, str]]] = {}
@@ -452,7 +482,9 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
 
     def _merge_manual_packages(self, auto_packages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Merge auto and manual packages with manual overrides."""
-        manual_packages = self.stored_data.get(STORE_KEY_MANUAL_PACKAGES, {})
+        manual_packages: dict[str, dict[str, Any]] = self.stored_data.get(
+            STORE_KEY_MANUAL_PACKAGES, {}
+        )
         hidden_numbers = set(self.stored_data.get(STORE_KEY_HIDDEN_TRACKING_NUMBERS, []))
         merged: dict[str, dict[str, Any]] = {}
 
@@ -494,18 +526,19 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         if not isinstance(self.stored_data.get(STORE_KEY_CARRIER_STATUS), dict):
             self.stored_data[STORE_KEY_CARRIER_STATUS] = {}
 
+    @property
+    def status_provider(self) -> str:
+        """The live-status provider in use (none / trackingmore / carriers)."""
+        return self._status_provider()
+
     def _status_provider(self) -> str:
         """Resolve the configured status provider (with v4.9.0 back-compat)."""
-        provider = self.options.get(
-            CONF_STATUS_PROVIDER, self.config.get(CONF_STATUS_PROVIDER)
-        )
+        provider: str | None = self._setting(CONF_STATUS_PROVIDER, None)
         if provider:
             return provider
         # Back-compat: entries created on v4.9.0 have no provider set but may
         # already have a TrackingMore key — keep enriching via TrackingMore.
-        api_key = self.options.get(
-            CONF_TRACKINGMORE_API_KEY, self.config.get(CONF_TRACKINGMORE_API_KEY)
-        )
+        api_key = self._setting(CONF_TRACKINGMORE_API_KEY, None)
         return STATUS_PROVIDER_TRACKINGMORE if api_key else STATUS_PROVIDER_NONE
 
     async def _enrich_status(
@@ -551,6 +584,15 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         if not clients:
             return packages
 
+        try:
+            return await self._track_with_carriers(packages, clients)
+        finally:
+            self._update_carrier_issues(clients)
+
+    async def _track_with_carriers(
+        self, packages: list[dict[str, Any]], clients: dict[str, CarrierClient]
+    ) -> list[dict[str, Any]]:
+        """Look up each carrier package, within the per-cycle budget."""
         cache: dict[str, Any] = self.stored_data.setdefault(
             STORE_KEY_CARRIER_STATUS, {}
         )
@@ -560,8 +602,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
 
         for pkg in packages:
             carrier = pkg.get("carrier_code")
-            client = clients.get(carrier)
-            if client is None:
+            client = clients.get(carrier) if carrier else None
+            if carrier is None or client is None:
                 continue
             number = pkg["tracking_number"]
             cached = cache.get(number)
@@ -603,6 +645,26 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
 
         return packages
 
+    def _update_carrier_issues(self, clients: dict[str, CarrierClient]) -> None:
+        """Raise a repair issue for each carrier whose credentials were rejected."""
+        for code, client in clients.items():
+            issue_id = f"carrier_auth_failed_{self.entry_id}_{code}"
+            if client.auth_failed:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    issue_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.ERROR,
+                    translation_key="carrier_auth_failed",
+                    translation_placeholders={
+                        "carrier": client.name,
+                        "email": self.config[CONF_EMAIL],
+                    },
+                )
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
     async def _enrich_with_trackingmore(
         self, packages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
@@ -612,9 +674,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         behavior is identical to email-only operation. Registers each trackable
         number once (1 credit) and reuses the free batch GET on later cycles.
         """
-        api_key = self.options.get(
-            CONF_TRACKINGMORE_API_KEY, self.config.get(CONF_TRACKINGMORE_API_KEY)
-        )
+        api_key: str | None = self._setting(CONF_TRACKINGMORE_API_KEY, None)
         if not api_key:
             return packages
 
@@ -623,7 +683,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         trackable = [
             pkg
             for pkg in packages
-            if TRACKINGMORE_COURIER_MAP.get(pkg.get("carrier_code"))
+            if TRACKINGMORE_COURIER_MAP.get(pkg.get("carrier_code") or "")
         ]
         if not trackable:
             return packages
@@ -701,7 +761,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
             return dt.astimezone(timezone.utc).replace(tzinfo=None)
         return dt
 
-    def _extract_email_timestamp(self, mail) -> str | None:
+    def _extract_email_timestamp(self, mail: Any) -> str | None:
         """Extract delivery timestamp from a parsed email."""
         mail_date = getattr(mail, 'date', None)
         delivered: datetime | None = None
@@ -740,11 +800,12 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         return TrackingNumbersCoordinator._normalize_datetime(parsed)
 
     @staticmethod
-    def _enrich_tracking_results(results, delivered_at: str | None) -> list[dict[str, Any]]:
+    def _enrich_tracking_results(results: Any, delivered_at: str | None) -> list[dict[str, Any]]:
         """Ensure parser results carry the source email timestamp."""
         if results is None:
             return []
 
+        iterable: list[Any]
         if isinstance(results, (str, bytes, int)):
             iterable = [results]
         else:
@@ -790,7 +851,9 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         self.stored_data = await self.store.async_load() or {}
         self._ensure_storage_defaults()
 
-        manual_packages = self.stored_data.get(STORE_KEY_MANUAL_PACKAGES, {})
+        manual_packages: dict[str, dict[str, Any]] = self.stored_data.get(
+            STORE_KEY_MANUAL_PACKAGES, {}
+        )
 
         now = datetime.now().isoformat()
         existing = manual_packages.get(tracking_number, {})
@@ -854,9 +917,11 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
         self.stored_data = await self.store.async_load() or {}
         self._ensure_storage_defaults()
 
-        manual_packages = self.stored_data.get(STORE_KEY_MANUAL_PACKAGES, {})
+        manual_packages: dict[str, dict[str, Any]] = self.stored_data.get(
+            STORE_KEY_MANUAL_PACKAGES, {}
+        )
         hidden_numbers = set(self.stored_data.get(STORE_KEY_HIDDEN_TRACKING_NUMBERS, []))
-        packages_store = self.stored_data.get('packages', {})
+        packages_store: dict[str, dict[str, Any]] = self.stored_data.get('packages', {})
 
         removed = False
 
@@ -891,8 +956,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator):
 
     def _build_summary(self, packages: list[dict[str, Any]]) -> dict[str, Any]:
         """Build summary statistics."""
-        by_carrier = {}
-        by_retailer = {}
+        by_carrier: dict[str, int] = {}
+        by_retailer: dict[str, int] = {}
 
         for pkg in packages:
             carrier = pkg.get('carrier', 'Unknown')

@@ -1,19 +1,20 @@
 """Config flow for Tracking Numbers integration."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
 from imapclient import IMAPClient
 from imapclient.exceptions import IMAPClientError, LoginError
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -56,7 +57,23 @@ from .const import (
     IMAP_CONNECTION_TIMEOUT,
 )
 
+if TYPE_CHECKING:
+    # Home Assistant 2026.10+ aliases voluptuous to probatio at runtime; type
+    # against probatio there, but keep importing voluptuous so older cores work.
+    import probatio as vol
+else:
+    import voluptuous as vol
+
 _LOGGER = logging.getLogger(__name__)
+
+# What's needed to log in; everything else from the setup form goes to options
+CONNECTION_KEYS = (
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    CONF_IMAP_SERVER,
+    CONF_IMAP_PORT,
+    CONF_USE_SSL,
+)
 
 
 async def validate_imap_connection(
@@ -64,7 +81,7 @@ async def validate_imap_connection(
 ) -> dict[str, Any]:
     """Validate IMAP connection credentials."""
 
-    def _test_connection():
+    def _test_connection() -> bool:
         """Test IMAP connection (blocking)."""
         server = None
         try:
@@ -106,9 +123,22 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    async def _async_validate(self, data: dict[str, Any]) -> dict[str, str]:
+        """Try the IMAP login; return form errors (empty when it worked)."""
+        try:
+            await validate_imap_connection(self.hass, data)
+        except CannotConnect:
+            return {"base": "cannot_connect"}
+        except InvalidAuth:
+            return {"base": "invalid_auth"}
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Unexpected exception")
+            return {"base": "unknown"}
+        return {}
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle the initial step."""
         errors: dict[str, str] = {}
 
@@ -117,26 +147,26 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(user_input[CONF_EMAIL].lower())
             self._abort_if_unique_id_configured()
 
-            try:
-                # Set default values
-                user_input.setdefault(CONF_IMAP_SERVER, DEFAULT_IMAP_SERVER)
-                user_input.setdefault(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)
-                user_input.setdefault(CONF_USE_SSL, DEFAULT_USE_SSL)
-                user_input.setdefault(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
-                user_input.setdefault(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
-                user_input.setdefault(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-                user_input.setdefault(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES)
+            # Set default values
+            user_input.setdefault(CONF_IMAP_SERVER, DEFAULT_IMAP_SERVER)
+            user_input.setdefault(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)
+            user_input.setdefault(CONF_USE_SSL, DEFAULT_USE_SSL)
+            user_input.setdefault(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
+            user_input.setdefault(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
+            user_input.setdefault(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            user_input.setdefault(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES)
 
-                info = await validate_imap_connection(self.hass, user_input)
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except InvalidAuth:
-                errors["base"] = "invalid_auth"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-            else:
-                return self.async_create_entry(title=info["title"], data=user_input)
+            errors = await self._async_validate(user_input)
+            if not errors:
+                return self.async_create_entry(
+                    title=user_input[CONF_EMAIL],
+                    data={key: user_input[key] for key in CONNECTION_KEYS},
+                    options={
+                        key: value
+                        for key, value in user_input.items()
+                        if key not in CONNECTION_KEYS
+                    },
+                )
 
         # Show form
         data_schema = vol.Schema(
@@ -172,6 +202,77 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user", data_schema=data_schema, errors=errors
         )
 
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start reauth when the IMAP server rejects the stored password."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for a new password and test it."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            errors = await self._async_validate(
+                {**entry.data, **entry.options, **user_input}
+            )
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_PASSWORD: user_input[CONF_PASSWORD]}
+                )
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_PASSWORD): _password_selector()}
+            ),
+            description_placeholders={"email": entry.data[CONF_EMAIL]},
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the IMAP server settings of an existing account."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            errors = await self._async_validate(
+                {**entry.data, **entry.options, **user_input}
+            )
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates=user_input
+                )
+
+        current = {**entry.data, **(user_input or {})}
+        data_schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_IMAP_SERVER,
+                    default=current.get(CONF_IMAP_SERVER, DEFAULT_IMAP_SERVER),
+                ): cv.string,
+                vol.Required(
+                    CONF_IMAP_PORT,
+                    default=current.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT),
+                ): cv.positive_int,
+                vol.Required(
+                    CONF_USE_SSL,
+                    default=current.get(CONF_USE_SSL, DEFAULT_USE_SSL),
+                ): cv.boolean,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=data_schema,
+            description_placeholders={"email": entry.data[CONF_EMAIL]},
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(
@@ -191,7 +292,7 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Show the options menu."""
         return self.async_show_menu(
             step_id="init",
@@ -206,7 +307,7 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
         """Merged current values (data + options) for defaults."""
         return {**self.config_entry.data, **self.config_entry.options}
 
-    def _save(self, updates: dict[str, Any]) -> FlowResult:
+    def _save(self, updates: dict[str, Any]) -> ConfigFlowResult:
         """Merge a sub-step's values into the full options and finish."""
         return self.async_create_entry(
             title="", data={**self.config_entry.options, **updates}
@@ -214,7 +315,7 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_email_settings(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Scan/window settings."""
         if user_input is not None:
             return self._save(user_input)
@@ -244,7 +345,7 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_status_provider(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Choose the live-status provider (and the TrackingMore key)."""
         if user_input is not None:
             return self._save(user_input)
@@ -259,9 +360,9 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
                     SelectSelectorConfig(
                         mode=SelectSelectorMode.DROPDOWN,
                         options=[
-                            {"value": STATUS_PROVIDER_NONE, "label": "None (email only)"},
-                            {"value": STATUS_PROVIDER_TRACKINGMORE, "label": "TrackingMore (API key)"},
-                            {"value": STATUS_PROVIDER_CARRIERS, "label": "Carrier-direct (USPS/UPS/FedEx/DHL)"},
+                            SelectOptionDict(value=STATUS_PROVIDER_NONE, label="None (email only)"),
+                            SelectOptionDict(value=STATUS_PROVIDER_TRACKINGMORE, label="TrackingMore (API key)"),
+                            SelectOptionDict(value=STATUS_PROVIDER_CARRIERS, label="Carrier-direct (USPS/UPS/FedEx/DHL)"),
                         ],
                     )
                 ),
@@ -275,7 +376,7 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_carrier_credentials(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Enter free carrier API credentials (all optional)."""
         if user_input is not None:
             return self._save(user_input)

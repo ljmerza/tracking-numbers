@@ -55,7 +55,8 @@ class TrackingMoreClient:
             ) as resp:
                 # TrackingMore encodes API-level errors in the JSON body, so parse
                 # regardless of HTTP status (content_type=None tolerates odd types).
-                return await resp.json(content_type=None)
+                body = await resp.json(content_type=None)
+                return body if isinstance(body, dict) else None
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             _LOGGER.warning("TrackingMore %s %s failed: %s", method, path, err)
         except Exception as err:  # pylint: disable=broad-except
