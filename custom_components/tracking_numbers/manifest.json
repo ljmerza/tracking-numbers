@@ -10,6 +10,7 @@
     "integration_type": "service",
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/ljmerza/tracking-numbers/issues",
+    "quality_scale": "gold",
     "requirements": [
         "beautifulsoup4>=4.7.1",
         "imapclient==3.1.0",

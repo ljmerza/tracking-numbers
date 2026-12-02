@@ -1,0 +1,104 @@
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling:
+    status: done
+    comment: Email is scanned every 30 minutes by default, the user can set 5 to 1440.
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: done
+    comment: |
+      All requirements are pinned and published on PyPI. Whether each one is
+      built and published from a public CI pipeline wasn't checked.
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration doesn't provide conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration doesn't provide triggers.
+  entity-event-setup:
+    status: exempt
+    comment: The sensor only listens to its coordinator, it doesn't subscribe to any events.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: An IMAP mailbox can't be discovered on the network.
+  discovery-update-info:
+    status: exempt
+    comment: An IMAP mailbox can't be discovered on the network.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: done
+    comment: There are no physical devices, the README lists every supported retailer and carrier email.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Each config entry has exactly one service device, packages are attributes not devices.
+  entity-category:
+    status: exempt
+    comment: The only entity is the primary package count sensor.
+  entity-device-class:
+    status: exempt
+    comment: A package count has no matching sensor device class.
+  entity-disabled-by-default:
+    status: exempt
+    comment: The only entity is the primary package count sensor.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: done
+    comment: A repair issue is raised when a carrier rejects the API credentials, IMAP auth failures use reauth.
+  stale-devices:
+    status: exempt
+    comment: Each config entry has exactly one service device that goes away with the entry.
+
+  # Platinum
+  async-dependency:
+    status: todo
+    comment: |
+      imapclient is a synchronous library, so scans run in the executor. Meeting
+      this needs a port to an asyncio IMAP client like aioimaplib, including
+      folder name encoding (modified UTF-7), SEARCH SINCE and BODY.PEEK fetches.
+  inject-websession:
+    status: done
+    comment: The carrier and TrackingMore clients get Home Assistant's shared aiohttp session, IMAP has no HTTP session.
+  strict-typing:
+    status: todo
+    comment: |
+      The integration passes mypy --strict (config in pyproject.toml), but
+      imapclient 3.1.0 and mail-parser 3.9.3 don't ship a py.typed marker so
+      they are only treated as Any. Both libraries need to be typed (PEP 561).
