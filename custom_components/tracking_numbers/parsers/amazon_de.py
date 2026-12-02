@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -9,9 +10,9 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_AMAZON_DE = 'amazon_de'
 EMAIL_DOMAIN_AMAZON_DE = 'amazon.de'
 
-def parse_amazon_de(email):
+def parse_amazon_de(email: dict[str, Any]) -> list[Any]:
     """Parse Amazon tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
 
     _LOGGER.debug(f"[Amazon De] Starting parser - Subject: {subject}")
@@ -40,7 +41,7 @@ def parse_amazon_de(email):
             continue
 
         # if found we no get url and check for duplicates
-        link = linkElement.get('href')
+        link = cast("str | None", linkElement.get('href'))
         _LOGGER.debug(f"[Amazon De] Found tracking link: {link}")
 
         # make sure we dont have dupes

@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -22,7 +23,7 @@ _CARRIER_NORMALIZE = {
 }
 
 
-def parse_giri_designs(email):
+def parse_giri_designs(email: dict[str, Any]) -> list[Any]:
     """Parse Giri Designs (Shopify) shipment notifications.
 
     Shopify renders the carrier tracking number as the anchor text of a
@@ -40,7 +41,7 @@ def parse_giri_designs(email):
         return []
 
     soup = BeautifulSoup(body, 'html.parser')
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     for a in soup.find_all('a', href=True):
         text = (a.get_text() or '').strip()
@@ -56,7 +57,7 @@ def parse_giri_designs(email):
             _LOGGER.debug(f"[Giri Designs] Skipping duplicate tracking number: {text}")
             continue
 
-        entry = {'tracking_number': text, 'link': a['href']}
+        entry = {'tracking_number': text, 'link': cast(str, a['href'])}
         carrier_token = (label_match.group(1) or '').lower()
         if carrier_token:
             entry['carrier'] = _CARRIER_NORMALIZE.get(carrier_token, carrier_token.upper())

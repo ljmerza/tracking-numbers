@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -26,7 +27,7 @@ _USPS_RE = re.compile(USPS_TRACKING_NUMBER_REGEX)
 _FEDEX_RE = re.compile(FEDEX_TRACKING_NUMBER_REGEX)
 
 
-def parse_navimow(email):
+def parse_navimow(email: dict[str, Any]) -> list[Any]:
     """Parse Navimow (Segway, Shopify) shipment notifications.
 
     Handles "A shipment from order #N is on the way", delivered and "Shipping
@@ -34,7 +35,7 @@ def parse_navimow(email):
     ``US-FedEx Ground-WH tracking number: <12-digit FedEx number>``. Order
     confirmation emails carry no tracking number and return an empty list.
     """
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A') or 'N/A'
     body = email.get(EMAIL_ATTR_BODY, '') or ''
 
@@ -44,7 +45,7 @@ def parse_navimow(email):
         _LOGGER.debug("[Navimow] Empty email body received; skipping")
         return tracking_numbers
 
-    def _add_tracking_number(number):
+    def _add_tracking_number(number: str) -> None:
         number = number.strip().upper()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return

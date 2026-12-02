@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -30,9 +31,9 @@ _ALIBABA_TEXT_RES = (
 )
 
 
-def parse_alibaba(email):
+def parse_alibaba(email: dict[str, Any]) -> list[Any]:
     """Parse Alibaba tracking numbers along with the order they belong to."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
     body = email.get(EMAIL_ATTR_BODY, '')
 
@@ -47,7 +48,7 @@ def parse_alibaba(email):
 
     order_number = None
     for link_element in soup.find_all('a'):
-        match = _ALIBABA_ORDER_HREF_RE.search(link_element.get('href') or '')
+        match = _ALIBABA_ORDER_HREF_RE.search(cast("str | None", link_element.get('href')) or '')
         if match:
             order_number = match.group(1)
             break
@@ -60,11 +61,11 @@ def parse_alibaba(email):
     if order_number:
         _LOGGER.debug(f"[Alibaba] Found order number: {order_number}")
 
-    def _add_tracking_number(number, link=None):
+    def _add_tracking_number(number: str, link: str | None = None) -> None:
         number = number.strip().upper()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return
-        entry = {'tracking_number': number}
+        entry: dict[str, Any] = {'tracking_number': number}
         if link:
             entry['link'] = link
         if order_number:

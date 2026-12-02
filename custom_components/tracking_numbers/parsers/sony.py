@@ -1,5 +1,6 @@
 import logging
 import re, base64
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_SONY = 'sony'
 EMAIL_DOMAIN_SONY = 'sony.com'
 
 
-def parse_sony(email):
+def parse_sony(email: dict[str, Any]) -> list[Any]:
     """Parse Sony tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Sony] Starting parser")
 

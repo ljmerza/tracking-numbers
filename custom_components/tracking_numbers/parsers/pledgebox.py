@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, USPS_TRACKING_NUMBER_REGEX
@@ -10,9 +11,9 @@ ATTR_PLEDGEBOX = 'pledgebox'
 EMAIL_DOMAIN_PLEDGEBOX = 'pledgebox.com'
 
 
-def parse_pledgebox(email):
+def parse_pledgebox(email: dict[str, Any]) -> list[Any]:
     """Parse Pledge Box tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Pledgebox] Starting parser")
 

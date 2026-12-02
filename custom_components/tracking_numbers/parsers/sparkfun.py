@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -24,9 +25,9 @@ _SPARKFUN_TEXT_RES = (
 )
 
 
-def parse_sparkfun(email):
+def parse_sparkfun(email: dict[str, Any]) -> list[Any]:
     """Parse SparkFun tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
     body = email.get(EMAIL_ATTR_BODY, '')
 
@@ -43,11 +44,11 @@ def parse_sparkfun(email):
     soup = BeautifulSoup(body, 'html.parser')
     text = soup.get_text(' ', strip=True)
 
-    def _find_link(number):
+    def _find_link(number: str) -> str | None:
         """Prefer the anchor wrapping the number, else a tracking-looking anchor."""
         fallback = None
         for link_element in soup.find_all('a', href=True):
-            href = link_element['href'].strip()
+            href = cast(str, link_element['href']).strip()
             if not href.lower().startswith('http'):
                 continue
             if number in link_element.get_text(' ', strip=True) or number in href:
@@ -56,7 +57,7 @@ def parse_sparkfun(email):
                 fallback = href
         return fallback
 
-    def _add_tracking_number(number):
+    def _add_tracking_number(number: str) -> None:
         number = number.strip()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return

@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -16,7 +17,7 @@ _TRACKING_LINK_RE = re.compile(
 _TRACKING_NUM_RE = re.compile(r'^\d{12,30}$')
 
 
-def parse_walmart(email):
+def parse_walmart(email: dict[str, Any]) -> list[Any]:
     """Parse Walmart shipment notifications.
 
     Walmart wraps the carrier tracking number in a `w-mt.co` redirect link.
@@ -33,10 +34,10 @@ def parse_walmart(email):
         return []
 
     soup = BeautifulSoup(body, 'html.parser')
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     for a in soup.find_all('a', href=True):
-        href = a['href']
+        href = cast(str, a['href'])
         if not _TRACKING_LINK_RE.search(href):
             continue
         text = (a.get_text() or '').strip()

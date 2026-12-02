@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, USPS_TRACKING_NUMBER_REGEX, UPS_TRACKING_NUMBER_REGEX, FEDEX_TRACKING_NUMBER_REGEX
@@ -8,9 +9,9 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_GENERIC = 'generic'
 EMAIL_DOMAIN_GENERIC = ''
 
-def parse_generic(email):
+def parse_generic(email: dict[str, Any]) -> list[Any]:
     """Tries to parse tracking numbers for any type of email."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     soup = BeautifulSoup(email[EMAIL_ATTR_BODY], 'html.parser')
 

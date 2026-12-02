@@ -2,6 +2,7 @@ import logging
 import re
 from html import unescape
 from urllib.parse import unquote
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -37,15 +38,15 @@ def _add_tracking_number(tracking_numbers: list[str], tracking_num: str) -> None
     tracking_numbers.append(tracking_num)
 
 
-def parse_canada_post(email):
+def parse_canada_post(email: dict[str, Any]) -> list[Any]:
     """Parse Canada Post tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
 
     _LOGGER.debug(f"[CanadaPost] Starting parser - Subject: {subject}")
 
     soup = BeautifulSoup(email[EMAIL_ATTR_BODY], 'html.parser')
-    links = [link.get('href') for link in soup.find_all('a')]
+    links = [cast("str | None", link.get('href')) for link in soup.find_all('a')]
     _LOGGER.debug(f"[CanadaPost] Found {len(links)} links in email body")
 
     for link in links:

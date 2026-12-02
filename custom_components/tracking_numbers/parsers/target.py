@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_TARGET = 'target'
 EMAIL_DOMAIN_TARGET = 'target.com'
 
 
-def parse_target(email):
+def parse_target(email: dict[str, Any]) -> list[Any]:
     """Parse Target tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Target] Starting parser")
 

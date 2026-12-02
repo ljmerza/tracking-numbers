@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,14 +11,14 @@ ATTR_MONOPRICE = 'monoprice'
 EMAIL_DOMAIN_MONOPRICE = 'monoprice.com'
 
 
-def parse_monoprice(email):
+def parse_monoprice(email: dict[str, Any]) -> list[Any]:
     """Parse Monoprice tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Monoprice] Starting parser")
 
     soup = BeautifulSoup(email[EMAIL_ATTR_BODY], 'html.parser')
-    links = [element.get('href') for element in soup.find_all('a')]
+    links = [cast("str | None", element.get('href')) for element in soup.find_all('a')]
     for link in links:
         if not link:
             continue

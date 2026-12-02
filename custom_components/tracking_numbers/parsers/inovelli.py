@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT, TRACKING_NUMBER_URLS, ups_regex, usps_regex
@@ -15,7 +16,7 @@ _LABELED_TRACKING_RE = re.compile(
 )
 
 
-def parse_inovelli(email):
+def parse_inovelli(email: dict[str, Any]) -> list[Any]:
     """Parse Inovelli order shipment notifications.
 
     Inovelli ships via Shopify; the HTML body the coordinator passes shows the
@@ -23,7 +24,7 @@ def parse_inovelli(email):
     number wrapped in a Shopify redirect link). We surface the USPS tracking
     number with a canonical USPS tracking link.
     """
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     subject = email.get(EMAIL_ATTR_SUBJECT, '') or ''
     body = email.get(EMAIL_ATTR_BODY, '') or ''
@@ -38,7 +39,7 @@ def parse_inovelli(email):
 
     seen = set()
 
-    def _add(num, carrier='usps'):
+    def _add(num: str, carrier: str = 'usps') -> None:
         num = num.upper()
         if num in seen:
             return

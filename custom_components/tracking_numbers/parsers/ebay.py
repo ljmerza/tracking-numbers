@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -50,7 +51,7 @@ def _add_tracking_number(tracking_numbers: list[str], tracking_num: str) -> None
     tracking_numbers.append(tracking_num)
 
 
-def _order_fallback(soup, body_text: str) -> list[dict]:
+def _order_fallback(soup: BeautifulSoup, body_text: str) -> list[dict[str, Any]]:
     """Fall back to the order number plus the order deep link.
 
     eBay Standard Delivery notices never print the carrier tracking number — it
@@ -77,8 +78,8 @@ def _order_fallback(soup, body_text: str) -> list[dict]:
     }
 
     for link in soup.find_all('a', href=True):
-        if _EBAY_ORDER_LINK_HINT.lower() in link['href'].lower():
-            entry['link'] = link['href']
+        if _EBAY_ORDER_LINK_HINT.lower() in cast(str, link['href']).lower():
+            entry['link'] = cast(str, link['href'])
             break
     else:
         _LOGGER.debug("[Ebay] No order link found; carrier lookup will supply one")
@@ -87,13 +88,13 @@ def _order_fallback(soup, body_text: str) -> list[dict]:
     return [entry]
 
 
-def parse_ebay(email):
+def parse_ebay(email: dict[str, Any]) -> list[Any]:
     """Parse eBay tracking numbers.
 
     Falls back to the order number and order link when the email carries no
     tracking number, which is the case for eBay Standard Delivery notices.
     """
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug("[Ebay] Starting parser")
 

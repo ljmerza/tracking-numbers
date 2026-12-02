@@ -1,7 +1,7 @@
 import logging
 import quopri
 import re
-from typing import Iterable
+from typing import Any, Iterable, cast
 from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
@@ -25,10 +25,10 @@ TRACKING_REGEXES: tuple[re.Pattern[str], ...] = (
 )
 
 
-def parse_home_depot(email):
+def parse_home_depot(email: dict[str, Any]) -> list[Any]:
     """Parse Home Depot tracking numbers."""
     body = email.get(EMAIL_ATTR_BODY, '')
-    tracking_entries: list[dict] = []
+    tracking_entries: list[dict[str, Any]] = []
     seen: set[str] = set()
 
     _LOGGER.debug("[Home Depot] Starting parser")
@@ -51,7 +51,7 @@ def parse_home_depot(email):
             return
         seen.add(normalized)
 
-        entry: dict = {
+        entry: dict[str, Any] = {
             'tracking_number': normalized,
         }
         if link:
@@ -62,7 +62,7 @@ def parse_home_depot(email):
 
     # Inspect anchor tags for tracking parameters and relevant text.
     for element in soup.find_all('a'):
-        raw_href = element.get('href') or ''
+        raw_href = cast("str | None", element.get('href')) or ''
         if not raw_href:
             continue
 

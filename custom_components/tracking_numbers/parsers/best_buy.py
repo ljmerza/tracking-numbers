@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_BEST_BUY = 'best_buy'
 EMAIL_DOMAIN_BEST_BUY = 'bestbuy.com'
 
 
-def parse_best_buy(email):
+def parse_best_buy(email: dict[str, Any]) -> list[Any]:
     """Parse Best Buy tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Best Buy] Starting parser")
 
@@ -21,7 +22,7 @@ def parse_best_buy(email):
     _LOGGER.debug(f"[Best Buy] Found {len(elements)} link elements")
 
     for element in elements:
-        link = element.get('href')
+        link = cast("str | None", element.get('href'))
         if not link:
             continue
         if 'shipment/tracking' in link:

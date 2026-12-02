@@ -1,6 +1,7 @@
 """Parsers list and carrier detection for Tracking Numbers integration."""
 import logging
 import re
+from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .const import (
@@ -83,8 +84,17 @@ from .parsers.generic import ATTR_GENERIC, EMAIL_DOMAIN_GENERIC, parse_generic
 
 _LOGGER = logging.getLogger(__name__)
 
+
+
+class Parser(Protocol):
+    """A retailer/carrier parser: email dict in, tracking numbers (str or dict) out."""
+
+    def __call__(self, email: dict[str, Any]) -> list[Any]:
+        """Parse one email."""
+
+
 # Parsers list - used by coordinator and sensor
-parsers = [
+parsers: list[tuple[str, str, Parser]] = [
     (ATTR_UPS, EMAIL_DOMAIN_UPS, parse_ups),
     (ATTR_FEDEX, EMAIL_DOMAIN_FEDEX, parse_fedex),
     (ATTR_AMAZON, EMAIL_DOMAIN_AMAZON, parse_amazon),
@@ -209,7 +219,7 @@ def _tracking_link_for(carrier: str, tracking_number: str) -> str:
     return f'{base}{tracking_number}'
 
 
-def find_carrier(tracking_group, email_domain):
+def find_carrier(tracking_group: dict[str, Any], email_domain: str) -> dict[str, Any]:
     """Determine carrier from tracking number and email domain."""
     _LOGGER.debug(f'find_carrier email_domain: {email_domain} {tracking_group}')
 
@@ -257,7 +267,7 @@ def find_carrier(tracking_group, email_domain):
         prefix, _, remainder = final_link.partition('qtc_tLabels1')
         final_link = f"{prefix}qtc_tLabels1={tracking_number}"
 
-    pkg_info = {
+    pkg_info: dict[str, Any] = {
         'tracking_number': tracking_number,
         'carrier': tracking_group.get('carrier') or carrier,
         'origin': tracking_group.get('origin') or email_domain or carrier,
