@@ -1,17 +1,34 @@
 """Tests for diagnostics."""
 from __future__ import annotations
 
+from http import HTTPStatus
+from typing import Any
 from unittest.mock import MagicMock
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.diagnostics import (
-    get_diagnostics_for_config_entry,
-)
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from .conftest import setup_entry
+
+
+async def get_diagnostics_for_config_entry(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, entry: MockConfigEntry
+) -> Any:
+    """Download the entry's diagnostics like the frontend does.
+
+    pytest-homeassistant-custom-component only ships this helper from 0.13.226
+    (Home Assistant 2025.4.0b1), so it's copied here to keep the tests running
+    on 2025.2.0.
+    """
+    assert await async_setup_component(hass, "diagnostics", {})
+    await hass.async_block_till_done()
+    client = await hass_client()
+    response = await client.get(f"/api/diagnostics/config_entry/{entry.entry_id}")
+    assert response.status == HTTPStatus.OK
+    return (await response.json())["data"]
 
 
 async def test_diagnostics_redacts_secrets(
