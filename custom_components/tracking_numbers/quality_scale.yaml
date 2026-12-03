@@ -3,16 +3,26 @@ rules:
   action-setup: done
   appropriate-polling:
     status: done
-    comment: Email is scanned every 30 minutes by default, the user can set 5 to 1440.
+    comment: |
+      Email is scanned every 30 minutes and that isn't a setting, each scan is a
+      full IMAP login and shipping emails don't need faster. tracking_numbers.refresh
+      scans on demand. The 1.2 entry migration drops the old scan_interval.
   brands: done
   common-modules: done
-  config-flow: done
-  config-flow-test-coverage: done
-  dependency-transparency:
+  config-flow:
     status: done
     comment: |
-      All requirements are pinned and published on PyPI. Whether each one is
-      built and published from a public CI pipeline wasn't checked.
+      The IMAP login is in data, everything else in options. Secrets use password
+      selectors and the status provider is a translated select.
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: todo
+    comment: |
+      imapclient (BSD-3-Clause), mail-parser (Apache-2.0) and beautifulsoup4 (MIT)
+      are OSI licensed and on PyPI. Whether each release is built and published
+      from a public CI pipeline and matches a tagged release hasn't been checked
+      yet, so this isn't claimed. beautifulsoup4 isn't pinned (>=4.7.1) so it
+      doesn't fight the version Home Assistant's own scrape integration pins.
   docs-actions: done
   docs-conditions:
     status: exempt
@@ -43,7 +53,9 @@ rules:
   log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow: done
-  test-coverage: done
+  test-coverage:
+    status: done
+    comment: Every module is over 95% (lowest is parsers/loog_guitars.py at 95.2%), 99.2% total.
 
   # Gold
   devices: done
@@ -81,7 +93,10 @@ rules:
   reconfiguration-flow: done
   repair-issues:
     status: done
-    comment: A repair issue is raised when a carrier rejects the API credentials, IMAP auth failures use reauth.
+    comment: |
+      A repair issue is raised when a carrier rejects the API credentials and goes
+      away after a good lookup, or when that carrier's credentials are cleared or
+      the provider changes. IMAP auth failures use reauth.
   stale-devices:
     status: exempt
     comment: Each config entry has exactly one service device that goes away with the entry.
