@@ -99,8 +99,10 @@ rules:
     status: exempt
     comment: The only entity is the primary package count sensor.
   entity-device-class:
-    status: exempt
-    comment: A package count has no matching sensor device class.
+    status: done
+    comment: |
+      The only entity is the package count sensor and no SensorDeviceClass fits
+      a package count, so it has no device class.
   entity-disabled-by-default:
     status: exempt
     comment: The only entity is the primary package count sensor.
