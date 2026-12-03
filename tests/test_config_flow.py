@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import logging
 from unittest.mock import MagicMock, patch
 
 from aioimaplib import AioImapException
@@ -38,8 +39,6 @@ USER_INPUT = {
     "trackingmore_api_key": "tm-key",
 }
 
-VALIDATE = "custom_components.tracking_numbers.config_flow.validate_imap_connection"
-
 # Each error the reauth and reconfigure forms can show
 FORM_ERRORS = pytest.mark.parametrize(
     "error", ["invalid_auth", "cannot_connect", "unknown"]
@@ -49,14 +48,12 @@ FORM_ERRORS = pytest.mark.parametrize(
 @contextmanager
 def fail_validation(mock_flow_imap: MagicMock, error: str) -> Iterator[None]:
     """Make the IMAP test fail with the given form error until the block exits."""
-    if error == "unknown":
-        with patch(VALIDATE, side_effect=RuntimeError("boom")):
-            yield
-        return
     working = mock_flow_imap.login.side_effect
-    mock_flow_imap.login.side_effect = (
-        reject_login if error == "invalid_auth" else AioImapException("BYE")
-    )
+    mock_flow_imap.login.side_effect = {
+        "invalid_auth": reject_login,
+        "cannot_connect": AioImapException("BYE"),
+        "unknown": RuntimeError("boom"),
+    }[error]
     try:
         yield
     finally:
@@ -144,6 +141,7 @@ async def test_user_flow_defaults(hass: HomeAssistant, mock_flow_imap: MagicMock
 async def test_user_flow_errors_then_recover(
     hass: HomeAssistant,
     mock_flow_imap: MagicMock,
+    caplog: pytest.LogCaptureFixture,
     method: str,
     side_effect: object,
     error: str,
@@ -161,6 +159,13 @@ async def test_user_flow_errors_then_recover(
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
+    # A wrong password or an unreachable server isn't an error in the log
+    assert not [
+        record
+        for record in caplog.records
+        if record.name.startswith("custom_components.tracking_numbers")
+        and record.levelno >= logging.WARNING
+    ]
 
     getattr(mock_flow_imap, method).side_effect = working
     result = await hass.config_entries.flow.async_configure(
@@ -172,17 +177,20 @@ async def test_user_flow_errors_then_recover(
 async def test_user_flow_unknown_error(
     hass: HomeAssistant, mock_flow_imap: MagicMock
 ) -> None:
-    """An unexpected exception outside the IMAP test shows unknown, then recovers."""
+    """An exception that isn't an IMAP or connection error shows unknown, then recovers."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
-    with patch(VALIDATE, side_effect=RuntimeError("boom")):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], dict(USER_INPUT)
-        )
+    working = mock_flow_imap.login.side_effect
+    # aioimaplib 2.0.3 raises ValueError for a CR or LF in a command argument
+    mock_flow_imap.login.side_effect = ValueError("CR/LF in the user name")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], dict(USER_INPUT)
+    )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "unknown"}
 
+    mock_flow_imap.login.side_effect = working
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], dict(USER_INPUT)
     )

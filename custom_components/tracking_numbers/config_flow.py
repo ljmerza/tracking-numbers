@@ -51,7 +51,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_MAX_PACKAGES,
 )
-from .imap import ImapAuthError, async_connect
+from .imap import ImapAuthError, ImapError, async_connect
 
 if TYPE_CHECKING:
     from .coordinator import TrackingNumbersConfigEntry
@@ -77,15 +77,19 @@ CONNECTION_KEYS = (
 async def validate_imap_connection(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> dict[str, Any]:
-    """Validate IMAP connection credentials."""
+    """Validate IMAP connection credentials.
+
+    Anything other than a refused login or an IMAP/connection error is left to
+    the caller, which shows it as an unknown error.
+    """
     try:
         async with async_connect(data, data.get(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)):
             pass
     except ImapAuthError as err:
-        _LOGGER.exception("IMAP authentication failed (%s)", type(err).__name__)
+        _LOGGER.debug("IMAP login rejected: %s", err)
         raise InvalidAuth from err
-    except Exception as err:
-        _LOGGER.exception("IMAP connection error (%s)", type(err).__name__)
+    except ImapError as err:
+        _LOGGER.debug("Can't connect to the IMAP server: %s", err)
         raise CannotConnect from err
 
     return {"title": data[CONF_EMAIL]}
