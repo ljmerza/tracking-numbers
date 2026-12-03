@@ -1,6 +1,7 @@
 """Async IMAP access for the email scan and the config flow's login test."""
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -122,7 +123,9 @@ async def async_connect(
 
     try:
         try:
-            await client.wait_hello_from_server()
+            await asyncio.wait_for(
+                _async_connect_and_hello(client), IMAP_CONNECTION_TIMEOUT
+            )
             if client.protocol.state == NONAUTH:
                 _LOGGER.debug("Attempting IMAP login...")
                 # aioimaplib only quotes the password, imapclient quoted both
@@ -149,6 +152,21 @@ async def async_connect(
         yield client
     finally:
         await _async_logout(client)
+
+
+async def _async_connect_and_hello(client: IMAP4) -> None:
+    """Wait for the connection, then for the server's greeting.
+
+    aioimaplib 2.0.1 (core's pin up to 2026.10) only waits for the greeting and
+    never awaits the task that opens the connection. A refused connection or a
+    DNS or TLS error sat out the whole timeout, came back as a timeout, and
+    asyncio logged "Task exception was never retrieved" on top. Awaiting the task
+    here raises the real error right away, 2.0.3 does the same thing itself.
+    """
+    task: asyncio.Task[Any] | None = getattr(client, "_client_task", None)
+    if task is not None:
+        await task
+    await client.wait_hello_from_server()
 
 
 def _login_error(host: str, user: str, response: Response) -> Exception:

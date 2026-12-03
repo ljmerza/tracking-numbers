@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+import gc
+import logging
 import re
-from unittest.mock import ANY, MagicMock
+import socket
+import time
+from unittest.mock import ANY, MagicMock, patch
 
 from aioimaplib import AUTH, AioImapException, CommandTimeout, Response
 import pytest
@@ -325,3 +329,62 @@ async def test_fetch_over_the_wire() -> None:
         "UID FETCH 1:3 (BODY.PEEK[])",
         "LOGOUT",
     ]
+
+
+def _plain(port: int) -> dict[str, object]:
+    """Entry data for a plain IMAP server on localhost."""
+    return {**ENTRY_DATA, "imap_server": "127.0.0.1", "imap_port": port, "use_ssl": False}
+
+
+def _assert_task_exceptions_retrieved(caplog: pytest.LogCaptureFixture) -> None:
+    """asyncio logs a task's exception when it's garbage collected unretrieved."""
+    gc.collect()
+    assert "exception was never retrieved" not in caplog.text
+
+
+@pytest.mark.enable_socket
+async def test_connection_refused(caplog: pytest.LogCaptureFixture) -> None:
+    """A refused connection fails right away with the real error, not a timeout."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    caplog.set_level(logging.ERROR, logger="asyncio")
+
+    start = time.monotonic()
+    with (
+        patch("custom_components.tracking_numbers.imap.IMAP_CONNECTION_TIMEOUT", 5),
+        pytest.raises(ImapError) as err,
+    ):
+        await async_fetch_messages(_plain(port), "INBOX", SINCE)
+
+    assert time.monotonic() - start < 2
+    assert "Timed out" not in str(err.value)
+    assert isinstance(err.value.__cause__, ConnectionRefusedError)
+    del err
+    _assert_task_exceptions_retrieved(caplog)
+
+
+@pytest.mark.enable_socket
+async def test_server_never_says_hello(caplog: pytest.LogCaptureFixture) -> None:
+    """A server that accepts but never greets times out and the socket is closed."""
+    closed = asyncio.Event()
+
+    async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read()
+        closed.set()
+        writer.close()
+        await writer.wait_closed()
+
+    server = await asyncio.start_server(silent, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    caplog.set_level(logging.ERROR, logger="asyncio")
+
+    async with server:
+        with (
+            patch("custom_components.tracking_numbers.imap.IMAP_CONNECTION_TIMEOUT", 0.2),
+            pytest.raises(ImapError, match=f"Timed out talking to 127.0.0.1:{port}"),
+        ):
+            await async_fetch_messages(_plain(port), "INBOX", SINCE)
+        await asyncio.wait_for(closed.wait(), 2)
+
+    _assert_task_exceptions_retrieved(caplog)
