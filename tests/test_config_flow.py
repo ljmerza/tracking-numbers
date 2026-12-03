@@ -1,6 +1,8 @@
 """Tests for the config flow and options flow."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from aioimaplib import AioImapException
@@ -35,6 +37,30 @@ USER_INPUT = {
     "max_packages": 50,
     "trackingmore_api_key": "tm-key",
 }
+
+VALIDATE = "custom_components.tracking_numbers.config_flow.validate_imap_connection"
+
+# Each error the reauth and reconfigure forms can show
+FORM_ERRORS = pytest.mark.parametrize(
+    "error", ["invalid_auth", "cannot_connect", "unknown"]
+)
+
+
+@contextmanager
+def fail_validation(mock_flow_imap: MagicMock, error: str) -> Iterator[None]:
+    """Make the IMAP test fail with the given form error until the block exits."""
+    if error == "unknown":
+        with patch(VALIDATE, side_effect=RuntimeError("boom")):
+            yield
+        return
+    working = mock_flow_imap.login.side_effect
+    mock_flow_imap.login.side_effect = (
+        reject_login if error == "invalid_auth" else AioImapException("BYE")
+    )
+    try:
+        yield
+    finally:
+        mock_flow_imap.login.side_effect = working
 
 
 @pytest.fixture(autouse=True)
@@ -143,20 +169,25 @@ async def test_user_flow_errors_then_recover(
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-async def test_user_flow_unknown_error(hass: HomeAssistant) -> None:
-    """An unexpected exception outside the IMAP test shows unknown."""
+async def test_user_flow_unknown_error(
+    hass: HomeAssistant, mock_flow_imap: MagicMock
+) -> None:
+    """An unexpected exception outside the IMAP test shows unknown, then recovers."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
-    with patch(
-        "custom_components.tracking_numbers.config_flow.validate_imap_connection",
-        side_effect=RuntimeError("boom"),
-    ):
+    with patch(VALIDATE, side_effect=RuntimeError("boom")):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], dict(USER_INPUT)
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "unknown"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], dict(USER_INPUT)
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == "new.user@example.com"
 
 
 async def test_user_flow_already_configured(
@@ -176,25 +207,27 @@ async def test_user_flow_already_configured(
     mock_flow_imap.login.assert_not_called()
 
 
+@FORM_ERRORS
 async def test_reauth(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_flow_imap: MagicMock
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_flow_imap: MagicMock,
+    error: str,
 ) -> None:
-    """Reauth tests the new password and saves it."""
+    """Reauth shows the error, then tests the new password and saves it."""
     mock_config_entry.add_to_hass(hass)
     result = await mock_config_entry.start_reauth_flow(hass)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reauth_confirm"
     assert result["description_placeholders"]["email"] == EMAIL
 
-    login = mock_flow_imap.login.side_effect
-    mock_flow_imap.login.side_effect = reject_login
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_PASSWORD: "wrong"}
-    )
+    with fail_validation(mock_flow_imap, error):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PASSWORD: "wrong"}
+        )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "invalid_auth"}
+    assert result["errors"] == {"base": error}
 
-    mock_flow_imap.login.side_effect = login
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_PASSWORD: "new-password"}
     )
@@ -204,25 +237,27 @@ async def test_reauth(
     mock_flow_imap.login.assert_called_with(f'"{EMAIL}"', "new-password")
 
 
+@FORM_ERRORS
 async def test_reconfigure(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_flow_imap: MagicMock
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_flow_imap: MagicMock,
+    error: str,
 ) -> None:
-    """Reconfigure tests and saves new IMAP server settings."""
+    """Reconfigure shows the error, then tests and saves new IMAP server settings."""
     mock_config_entry.add_to_hass(hass)
     result = await mock_config_entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reconfigure"
 
     new_settings = {"imap_server": "imap.fastmail.com", "imap_port": 143, "use_ssl": False}
-    login = mock_flow_imap.login.side_effect
-    mock_flow_imap.login.side_effect = AioImapException("BYE")
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], new_settings
-    )
+    with fail_validation(mock_flow_imap, error):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], new_settings
+        )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["errors"] == {"base": error}
 
-    mock_flow_imap.login.side_effect = login
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], new_settings
     )
