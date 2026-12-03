@@ -19,7 +19,6 @@ from custom_components.tracking_numbers.const import (
     CONF_IMAP_SERVER,
     CONF_MAX_PACKAGES,
     CONF_PASSWORD,
-    CONF_SCAN_INTERVAL,
     CONF_USE_SSL,
     DOMAIN,
 )
@@ -37,7 +36,6 @@ ENTRY_DATA = {
 ENTRY_OPTIONS = {
     CONF_EMAIL_FOLDER: "INBOX",
     CONF_DAYS_OLD: 30,
-    CONF_SCAN_INTERVAL: 30,
     CONF_MAX_PACKAGES: 100,
 }
 
@@ -83,6 +81,7 @@ def mock_config_entry() -> MockConfigEntry:
         unique_id=EMAIL,
         data=dict(ENTRY_DATA),
         options=dict(ENTRY_OPTIONS),
+        minor_version=2,
     )
 
 

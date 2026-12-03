@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.selector import (
-    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -32,7 +31,6 @@ from .const import (
     CONF_USE_SSL,
     CONF_EMAIL_FOLDER,
     CONF_DAYS_OLD,
-    CONF_SCAN_INTERVAL,
     CONF_MAX_PACKAGES,
     CONF_TRACKINGMORE_API_KEY,
     CONF_STATUS_PROVIDER,
@@ -52,7 +50,6 @@ from .const import (
     DEFAULT_USE_SSL,
     DEFAULT_FOLDER,
     DEFAULT_DAYS_OLD,
-    DEFAULT_SCAN_INTERVAL,
     DEFAULT_MAX_PACKAGES,
     IMAP_CONNECTION_TIMEOUT,
 )
@@ -122,6 +119,8 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Tracking Numbers."""
 
     VERSION = 1
+    # 1.2 moved the setup form's scan settings to options and dropped scan_interval
+    MINOR_VERSION = 2
 
     async def _async_validate(self, data: dict[str, Any]) -> dict[str, str]:
         """Try the IMAP login; return form errors (empty when it worked)."""
@@ -153,7 +152,6 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input.setdefault(CONF_USE_SSL, DEFAULT_USE_SSL)
             user_input.setdefault(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
             user_input.setdefault(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
-            user_input.setdefault(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
             user_input.setdefault(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES)
 
             errors = await self._async_validate(user_input)
@@ -171,8 +169,9 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Show form
         data_schema = vol.Schema(
             {
+                # Plain text, some IMAP servers log in with a username, not an address
                 vol.Required(CONF_EMAIL): cv.string,
-                vol.Required(CONF_PASSWORD): cv.string,
+                vol.Required(CONF_PASSWORD): _password_selector(),
                 vol.Optional(
                     CONF_IMAP_SERVER, default=DEFAULT_IMAP_SERVER
                 ): cv.string,
@@ -189,12 +188,9 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_EMAIL_FOLDER, default=DEFAULT_FOLDER
                 ): cv.string,
                 vol.Optional(
-                    CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
-                ): vol.All(cv.positive_int, vol.Range(min=5, max=1440)),
-                vol.Optional(
                     CONF_MAX_PACKAGES, default=DEFAULT_MAX_PACKAGES
                 ): vol.All(cv.positive_int, vol.Range(min=10, max=500)),
-                vol.Optional(CONF_TRACKINGMORE_API_KEY): cv.string,
+                vol.Optional(CONF_TRACKINGMORE_API_KEY): _password_selector(),
             }
         )
 
@@ -332,10 +328,6 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
                     default=current.get(CONF_EMAIL_FOLDER, DEFAULT_FOLDER),
                 ): cv.string,
                 vol.Optional(
-                    CONF_SCAN_INTERVAL,
-                    default=current.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-                ): vol.All(cv.positive_int, vol.Range(min=5, max=1440)),
-                vol.Optional(
                     CONF_MAX_PACKAGES,
                     default=current.get(CONF_MAX_PACKAGES, DEFAULT_MAX_PACKAGES),
                 ): vol.All(cv.positive_int, vol.Range(min=10, max=500)),
@@ -360,10 +352,11 @@ class TrackingNumbersOptionsFlowHandler(config_entries.OptionsFlow):
                     SelectSelectorConfig(
                         mode=SelectSelectorMode.DROPDOWN,
                         options=[
-                            SelectOptionDict(value=STATUS_PROVIDER_NONE, label="None (email only)"),
-                            SelectOptionDict(value=STATUS_PROVIDER_TRACKINGMORE, label="TrackingMore (API key)"),
-                            SelectOptionDict(value=STATUS_PROVIDER_CARRIERS, label="Carrier-direct (USPS/UPS/FedEx/DHL)"),
+                            STATUS_PROVIDER_NONE,
+                            STATUS_PROVIDER_TRACKINGMORE,
+                            STATUS_PROVIDER_CARRIERS,
                         ],
+                        translation_key="status_provider",
                     )
                 ),
                 vol.Optional(

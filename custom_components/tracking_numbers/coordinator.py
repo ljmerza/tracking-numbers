@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from datetime import timedelta, date, datetime, timezone
 import logging
 import time
@@ -30,7 +31,6 @@ from .const import (
     CONF_USE_SSL,
     CONF_EMAIL_FOLDER,
     CONF_DAYS_OLD,
-    CONF_SCAN_INTERVAL,
     CONF_MAX_PACKAGES,
     CONF_TRACKINGMORE_API_KEY,
     CONF_STATUS_PROVIDER,
@@ -107,16 +107,14 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # options change reloads the entry, recreating the coordinator).
         self._carrier_clients: dict[str, CarrierClient] | None = None
 
-        # Scan interval from options, falling back to what was set at setup
-        scan_interval_minutes = self._setting(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-        update_interval = timedelta(minutes=scan_interval_minutes)
-
+        # Fixed on purpose: shipping emails don't need faster polling and every
+        # scan is a full IMAP login. tracking_numbers.refresh scans on demand.
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=f"{DOMAIN}_{self.config[CONF_EMAIL]}",
-            update_interval=update_interval,
+            update_interval=timedelta(minutes=DEFAULT_SCAN_INTERVAL),
         )
 
     def _setting(self, key: str, default: Any) -> Any:
@@ -548,6 +546,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         provider = self._status_provider()
         if provider == STATUS_PROVIDER_CARRIERS:
             return await self._enrich_with_carriers(packages)
+        # Carrier issues can't be fixed by a provider that's no longer in use
+        self._delete_carrier_issues(keep=())
         if provider == STATUS_PROVIDER_TRACKINGMORE:
             return await self._enrich_with_trackingmore(packages)
         return packages
@@ -581,6 +581,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 async_get_clientsession(self.hass), merged
             )
         clients = self._carrier_clients
+        # Credentials that were cleared have no client anymore, drop their issues
+        self._delete_carrier_issues(keep=clients)
         if not clients:
             return packages
 
@@ -644,6 +646,17 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
 
         return packages
+
+    def _delete_carrier_issues(self, keep: Collection[str]) -> None:
+        """Delete this entry's carrier issues except for the carrier codes in keep."""
+        prefix = f"carrier_auth_failed_{self.entry_id}_"
+        for domain, issue_id in list(ir.async_get(self.hass).issues):
+            if (
+                domain == DOMAIN
+                and issue_id.startswith(prefix)
+                and issue_id.removeprefix(prefix) not in keep
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def _update_carrier_issues(self, clients: dict[str, CarrierClient]) -> None:
         """Raise a repair issue for each carrier whose credentials were rejected."""

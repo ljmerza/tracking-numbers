@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.selector import TextSelectorType
 
 from custom_components.tracking_numbers.const import (
     CONF_DHL_API_KEY,
@@ -30,7 +31,6 @@ USER_INPUT = {
     "use_ssl": True,
     "days_old": 14,
     "folder": "Shipping",
-    "scan_interval": 15,
     "max_packages": 50,
     "trackingmore_api_key": "tm-key",
 }
@@ -53,6 +53,11 @@ async def test_user_flow(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
     assert result["errors"] == {}
+    fields = {str(key): value for key, value in result["data_schema"].schema.items()}
+    # Secrets are masked and there's no polling interval to pick
+    assert fields["password"].config["type"] == TextSelectorType.PASSWORD
+    assert fields["trackingmore_api_key"].config["type"] == TextSelectorType.PASSWORD
+    assert "scan_interval" not in fields
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], dict(USER_INPUT)
@@ -71,7 +76,6 @@ async def test_user_flow(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None
     assert result["options"] == {
         "days_old": 14,
         "folder": "Shipping",
-        "scan_interval": 15,
         "max_packages": 50,
         "trackingmore_api_key": "tm-key",
     }
@@ -230,16 +234,16 @@ async def test_options_email_settings(
     )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "email_settings"
+    assert "scan_interval" not in {str(key) for key in result["data_schema"].schema}
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"days_old": 7, "folder": "Orders", "scan_interval": 60, "max_packages": 20},
+        {"days_old": 7, "folder": "Orders", "max_packages": 20},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.options == {
         "days_old": 7,
         "folder": "Orders",
-        "scan_interval": 60,
         "max_packages": 20,
     }
 
@@ -255,6 +259,9 @@ async def test_options_status_provider(
         result["flow_id"], {"next_step_id": "status_provider"}
     )
     assert result["step_id"] == "status_provider"
+    selector = result["data_schema"].schema[CONF_STATUS_PROVIDER]
+    assert selector.config["translation_key"] == "status_provider"
+    assert selector.config["options"] == ["none", "trackingmore", "carriers"]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],

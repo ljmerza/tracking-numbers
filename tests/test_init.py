@@ -8,11 +8,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.tracking_numbers.const import DOMAIN
 
-from .conftest import SENSOR_ID, setup_entry
+from .conftest import EMAIL, ENTRY_DATA, SENSOR_ID, setup_entry
 
 
 async def test_setup_and_unload(
@@ -123,3 +123,79 @@ async def test_remove_entry_clears_its_issues(
         DOMAIN, f"carrier_auth_failed_{mock_config_entry.entry_id}_ups"
     ) is None
     assert registry.async_get_issue(DOMAIN, "carrier_auth_failed_other_entry_ups")
+
+
+async def test_migrate_legacy_entry(
+    hass: HomeAssistant, mock_imap: MagicMock
+) -> None:
+    """An entry from before 1.2 keeps its settings, only scan_interval goes away."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=EMAIL,
+        unique_id=EMAIL,
+        data={
+            **ENTRY_DATA,
+            "folder": "Shipping",
+            "days_old": 14,
+            "scan_interval": 5,
+            "max_packages": 50,
+            "trackingmore_api_key": "",
+        },
+        options={"days_old": 7, "scan_interval": 60, "status_provider": "none"},
+    )
+
+    await setup_entry(hass, entry)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert (entry.version, entry.minor_version) == (1, 2)
+    assert entry.data == ENTRY_DATA
+    assert entry.options == {
+        "folder": "Shipping",
+        "days_old": 7,
+        "max_packages": 50,
+        "trackingmore_api_key": "",
+        "status_provider": "none",
+    }
+    assert entry.runtime_data.update_interval.total_seconds() == 30 * 60
+    mock_imap.select_folder.assert_called_once_with("Shipping", readonly=True)
+    # Same sensor and unique_id as before the migration
+    assert hass.states.get(SENSOR_ID).state == "1"
+    entity = er.async_get(hass).async_get(SENSOR_ID)
+    assert entity.unique_id == f"{entry.entry_id}_tracking_numbers"
+
+
+async def test_migrate_from_future_version_fails(
+    hass: HomeAssistant, mock_imap: MagicMock
+) -> None:
+    """An entry written by a newer major version isn't touched."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=EMAIL, data=dict(ENTRY_DATA), version=2
+    )
+
+    await setup_entry(hass, entry)
+
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
+    mock_imap.login.assert_not_called()
+
+
+async def test_reconfigure_reloads_once(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_imap: MagicMock,
+    mock_flow_imap: MagicMock,
+) -> None:
+    """Saving reconfigure reloads the entry once, not again from the update listener."""
+    await setup_entry(hass, mock_config_entry)
+    assert mock_imap.login.call_count == 1
+
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"imap_server": "imap.fastmail.com", "imap_port": 993, "use_ssl": True},
+    )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.runtime_data.config["imap_server"] == "imap.fastmail.com"
+    assert mock_imap.login.call_count == 2

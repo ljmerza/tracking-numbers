@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from .const import (
     DOMAIN,
@@ -32,7 +32,7 @@ ATTR_TRACKING_NUMBER = "tracking_number"
 
 SERVICE_ADD_MANUAL_SCHEMA = vol.Schema({
     vol.Required(ATTR_TRACKING_NUMBER): vol.Coerce(str),
-    vol.Required(ATTR_ENTITY_ID): str,
+    vol.Required(ATTR_ENTITY_ID): cv.entity_id,
     vol.Optional("link"): vol.Coerce(str),
     vol.Optional("carrier"): vol.Coerce(str),
     vol.Optional("origin"): vol.Coerce(str),
@@ -41,11 +41,12 @@ SERVICE_ADD_MANUAL_SCHEMA = vol.Schema({
 
 SERVICE_REMOVE_TRACKING_SCHEMA = vol.Schema({
     vol.Required(ATTR_TRACKING_NUMBER): vol.Coerce(str),
-    vol.Required(ATTR_ENTITY_ID): str,
+    vol.Required(ATTR_ENTITY_ID): cv.entity_id,
 })
 
 SERVICE_REFRESH_SCHEMA = vol.Schema({
-    vol.Optional(ATTR_ENTITY_ID): str,
+    # An empty entity_id has always meant every account
+    vol.Optional(ATTR_ENTITY_ID): vol.Any("", cv.entity_id),
 })
 
 

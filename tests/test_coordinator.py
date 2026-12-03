@@ -168,7 +168,7 @@ async def test_second_scan_keeps_history(
 async def test_max_packages_from_setup_data(
     hass: HomeAssistant, mock_imap: MagicMock, imap_messages: list[bytes]
 ) -> None:
-    """Settings saved in entry data by older versions still apply."""
+    """Settings older versions saved in entry data still apply, the scan interval doesn't."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="user@example.com",
@@ -184,7 +184,8 @@ async def test_max_packages_from_setup_data(
     )
     await setup_entry(hass, entry)
 
-    assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
+    assert entry.runtime_data.update_interval.total_seconds() == 30 * 60
+    assert entry.options == {"max_packages": 1}
     assert list(_packages(hass)) == ["1Z999AA10123456722"]
 
 
@@ -208,7 +209,8 @@ async def test_update_failure_marks_unavailable(
     mock_imap.search.side_effect = search
     freezer.tick(31 * 60)
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    # The scheduled refresh runs as a background task
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(SENSOR_ID).state == before
 
 
@@ -418,6 +420,58 @@ async def test_carrier_auth_failure_raises_issue(
         client.auth_failed = False
         await entry.runtime_data.async_refresh()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.parametrize(
+    ("step", "user_input"),
+    [
+        ("carrier_credentials", {"ups_client_id": "", "ups_client_secret": ""}),
+        ("status_provider", {"status_provider": "none"}),
+    ],
+)
+async def test_carrier_issue_clears_when_carrier_is_dropped(
+    hass: HomeAssistant, mock_imap: MagicMock, step: str, user_input: dict[str, str]
+) -> None:
+    """Clearing a carrier's credentials or switching provider deletes its repair issue."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com",
+        data=dict(ENTRY_DATA),
+        options={"status_provider": "carriers", "ups_client_id": "a", "ups_client_secret": "b"},
+        minor_version=2,
+    )
+    client = MagicMock(code="ups", auth_failed=True)
+    client.name = "UPS"
+    client.track = AsyncMock(return_value=None)
+    other_issue = "carrier_auth_failed_other_entry_ups"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        other_issue,
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="carrier_auth_failed",
+    )
+
+    with patch(
+        "custom_components.tracking_numbers.coordinator.build_carrier_clients",
+        side_effect=lambda _, options: {"ups": client} if options.get("ups_client_id") else {},
+    ):
+        await setup_entry(hass, entry)
+        issue_id = f"carrier_auth_failed_{entry.entry_id}_ups"
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": step}
+        )
+        await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+        await hass.async_block_till_done()
+
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+    # Other entries' issues are left alone
+    assert registry.async_get_issue(DOMAIN, other_issue)
 
 
 async def test_no_carrier_clients(hass: HomeAssistant, mock_imap: MagicMock) -> None:

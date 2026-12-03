@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
@@ -205,3 +206,37 @@ async def test_action_on_unloaded_entry(
             blocking=True,
         )
     assert err.value.translation_key == "entry_not_loaded"
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        ("add_manual_tracking_number", {"entity_id": "not an entity", "tracking_number": "X"}),
+        ("remove_tracking_number", {"entity_id": "sensor", "tracking_number": "X"}),
+        ("refresh", {"entity_id": "nope"}),
+    ],
+)
+async def test_action_rejects_malformed_entity_id(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_imap: MagicMock,
+    service: str,
+    data: dict[str, str],
+) -> None:
+    """A malformed entity_id fails the action's schema."""
+    await setup_entry(hass, mock_config_entry)
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, service, data, blocking=True)
+
+
+async def test_refresh_empty_entity_id_refreshes_all(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
+) -> None:
+    """An empty entity_id still means every account, like before."""
+    await setup_entry(hass, mock_config_entry)
+
+    await hass.services.async_call(DOMAIN, "refresh", {"entity_id": ""}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert mock_imap.search.call_count == 2
