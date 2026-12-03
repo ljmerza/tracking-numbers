@@ -88,7 +88,7 @@ If you want support for tracking, forward me the email (ljmerza at gmail) and op
 
 ## Installation
 
-Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or copy `custom_components/tracking_numbers` into your Home Assistant `config/custom_components` folder. Restart Home Assistant then go to **Settings → Devices & services → Add integration** and pick **Tracking Numbers**. You'll need the email address and password (an app password for Gmail and most others) plus the IMAP server and port. Add the integration again for each mailbox you want to scan.
+Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or copy `custom_components/tracking_numbers` into your Home Assistant `config/custom_components` folder. Restart Home Assistant then go to **Settings → Devices & services → Add integration** and pick **Tracking Numbers**. You'll need the email address and password (an app password for Gmail and most others) plus the IMAP server and port. Add the integration again for each mailbox you want to scan. It needs Home Assistant 2025.2 or newer.
 
 ## Options
 
@@ -122,7 +122,7 @@ After setup the **Configure** button on the integration has three pages. Saving 
 | Carrier API credentials | fedex_client_id, fedex_client_secret    | FedEx API key and secret key                                       |
 | Carrier API credentials | dhl_api_key                             | DHL API key                                                        |
 
-The IMAP server, port and SSL setting are changed with **Reconfigure** and the password with reauthentication, see [Changing the Password or Server](#changing-the-password-or-server).
+The IMAP server, port and SSL setting (saved as `use_ssl`, it's the `ssl` row above) are changed with **Reconfigure** and the password with reauthentication, see [Changing the Password or Server](#changing-the-password-or-server).
 
 ## Live Delivery Status (optional)
 
@@ -226,6 +226,8 @@ If your email password changes or the app password gets revoked Home Assistant w
 - Only reads email over IMAP so it needs a mailbox that supports it, there's no Gmail API or Outlook Graph support.
 - Packages only come from emails the parsers recognize, see the list at the top.
 - Retailer order numbers (Amazon, Chewy and so on) don't get live status since they aren't carrier tracking numbers.
+- There's no STARTTLS. With SSL turned off the connection, password included, isn't encrypted, so use port 993 with SSL on.
+- Only a rejected password asks you to reauthenticate. If the server is down or busy the sensor goes unavailable and the next scan tries again.
 
 ## Removing the Integration
 

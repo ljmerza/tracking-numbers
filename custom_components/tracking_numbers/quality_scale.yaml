@@ -25,7 +25,9 @@ rules:
       pipeline, and no file has a PyPI provenance attestation.
       - aioimaplib 2.0.3 (GPL-3.0-only) matches tag 2.0.3 in iroco-co/aioimaplib.
         Its only workflow (tests.yaml) runs tests, the upload is done by hand.
-        Core's imap integration has this rule as todo for the same reason.
+        Core's imap integration has this rule as todo for the same reason. The
+        requirement is >=2.0.1 so it doesn't fight core's own imap pin (2.0.1
+        from 2025.2 through 2026.10, 2.0.3 in 2026.11), the tests pass on both.
       - mail-parser 3.9.3 (Apache-2.0) matches tag v3.9.3 in SpamScope/mail-parser,
         but Travis only ran tests and pushed Docker images back then, PyPI was
         uploaded by hand. 4.13.0 is published by the repo's GitHub Actions on tag
@@ -67,7 +69,10 @@ rules:
   reauthentication-flow: done
   test-coverage:
     status: done
-    comment: Every module is over 95% (lowest is parsers/loog_guitars.py at 95.2%), 99.2% total.
+    comment: |
+      Every module is over 95% (lowest is parsers/loog_guitars.py at 95.2%), 99.2%
+      total. imap.py is also run against a fake IMAP server over a real socket so
+      aioimaplib's own parsing is covered, not just mocks.
 
   # Gold
   devices: done
@@ -118,6 +123,9 @@ rules:
     status: done
     comment: |
       IMAP goes through aioimaplib on the event loop, the HTTP clients use aiohttp.
+      Messages are fetched 100 UIDs per FETCH since aioimaplib re-scans the whole
+      response after every line, one big FETCH costs the square of the message
+      count in event loop time.
       mail-parser and beautifulsoup4 only parse bytes and strings already in
       memory and do no I/O, which the rule's exception covers ("its dependencies
       do not perform any I/O"). Parsing still runs in the executor since it's CPU
