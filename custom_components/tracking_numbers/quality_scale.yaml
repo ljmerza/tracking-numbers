@@ -35,10 +35,11 @@ rules:
         3.9.3 was uploaded by hand. On 4.13.0 the 40 saved fixtures rebuilt as
         MIME, the 3 saved .eml files and email.log give the same tracking
         numbers, dates and order numbers as 3.9.3, and the tests pass on both.
-        What changed: a missing From, or one with no address, is [] instead of
-        [('', '')] (the coordinator handles that now, unhandled it failed the
-        whole scan), dates are tz-aware (normalized to naive UTC like before), bodies
-        keep their trailing newline and subjects keep the space next to an
+        What changed: a missing From is [] instead of [('', '')], and one with
+        no address is [] instead of [('', '<raw text>')] (the coordinator
+        handles that now, unhandled it failed the whole scan), dates are
+        tz-aware (normalized to naive UTC like before), bodies keep their
+        trailing newline and subjects keep the space next to an
         encoded word. Raw UTF-8 From headers parse the same on both. It also
         drops the utcfromtimestamp DeprecationWarning 3.9.3 raised per email.
       - beautifulsoup4 4.15.0 (MIT) is left unpinned (>=4.7.1) so it doesn't fight
