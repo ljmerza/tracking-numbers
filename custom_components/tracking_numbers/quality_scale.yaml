@@ -87,8 +87,8 @@ rules:
   docs-examples: done
   docs-known-limitations: done
   docs-supported-devices:
-    status: done
-    comment: There are no physical devices, the README lists every supported retailer and carrier email.
+    status: exempt
+    comment: There are no physical devices, the device is the mailbox service.
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done

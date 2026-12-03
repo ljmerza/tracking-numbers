@@ -96,7 +96,7 @@ Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or cop
 | ----------- | ------- | ------------ | --------------------------------------------------------------------- |
 | email       | string  | **Required** | email address                                                         |
 | password    | string  | **Required** | email password                                                        |
-| imap_server | string  | **Optional** | `imap.gmail.com`  IMAP server address>                                |
+| imap_server | string  | **Optional** | `imap.gmail.com`  IMAP server address                                 |
 | imap_port   | number  | **Optional** | `993` IMAP port                                                       |
 | folder      | string  | **Optional** | `INBOX` Which folder to pull emails from                              |
 | ssl         | boolean | **Optional** | `true` enable or disable SSL when using IMAP                          |
@@ -107,7 +107,7 @@ Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or cop
 
 ## Configure Options
 
-After setup the **Configure** button on the integration has three pages. Saving one reloads the account.
+After setup the **Configure** button on the integration has three pages. Saving one reloads the account when something changed.
 
 | Page                    | Name                                    | `default` Description                                              |
 | ----------------------- | --------------------------------------- | ------------------------------------------------------------------ |
@@ -199,7 +199,7 @@ If you want your own schedule turn off **Enable polling for updates** in the ent
 
 ## What You Get
 
-Each email account gets one device with one sensor, `sensor.<email>_tracking_numbers`. The state is how many packages were found and the `packages` attribute has the list the card reads from. Each package has a `tracking_number`, `link`, `carrier` and `origin` plus the status and delivery date attributes above when they're available. `summary` groups the counts by retailer and `last_update` is when the last scan finished.
+Each email account gets one device with one sensor, `sensor.<email>_tracking_numbers`. The state is how many packages were found and the `packages` attribute has the list the card reads from. Each package has a `tracking_number`, `link`, `carrier` and `origin` plus the status and delivery date attributes above when they're available. `summary` has the package counts by carrier (`by_carrier`) and by retailer (`by_retailer`), and `last_update` is when the last scan finished.
 
 ## How Data Updates
 
