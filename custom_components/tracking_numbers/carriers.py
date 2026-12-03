@@ -57,7 +57,9 @@ class CarrierClient(Protocol):
 
     code: str
     name: str
-    auth_failed: bool
+    # True when the carrier rejected the credentials, False once it accepted
+    # them, None until a request has told us either way
+    auth_failed: bool | None
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
         """Return the normalized status for a tracking number, or None."""
@@ -139,8 +141,8 @@ class _OAuthCarrierClient:
         self._client_secret = client_secret
         self._token: str | None = None
         self._token_expiry = 0.0
-        # Set when the token endpoint rejects the credentials (repair issue)
-        self.auth_failed = False
+        # The token endpoint's verdict on the credentials (repair issue)
+        self.auth_failed: bool | None = None
         self._availability = AvailabilityLog(_LOGGER, self.name)
 
     async def _fetch_token(self) -> tuple[int | None, Any]:
@@ -332,8 +334,8 @@ class DhlClient:
     def __init__(self, session: aiohttp.ClientSession, api_key: str) -> None:
         self._session = session
         self._api_key = api_key
-        # Set when DHL rejects the API key (repair issue)
-        self.auth_failed = False
+        # DHL's verdict on the API key (repair issue)
+        self.auth_failed: bool | None = None
         self._availability = AvailabilityLog(_LOGGER, self.name)
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
@@ -350,7 +352,7 @@ class DhlClient:
             self.auth_failed = True
             return None
         _note_answer(self._availability, status)
-        if status is not None:
+        if status is not None and status < 500:
             self.auth_failed = False
         if status == 404:
             return _result("notfound")

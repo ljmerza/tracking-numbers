@@ -460,7 +460,7 @@ async def test_carrier_status_enrichment(
 async def test_carrier_auth_failure_raises_issue(
     hass: HomeAssistant, mock_imap: MagicMock
 ) -> None:
-    """Rejected carrier credentials raise a repair issue that clears once fixed."""
+    """Rejected carrier credentials raise a repair issue that clears once UPS accepts them."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="user@example.com",
@@ -480,6 +480,11 @@ async def test_carrier_auth_failure_raises_issue(
         issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
         assert issue is not None
         assert issue.translation_placeholders == {"carrier": "UPS", "email": "user@example.com"}
+
+        # A scan that didn't ask UPS anything leaves the issue
+        client.auth_failed = None
+        await entry.runtime_data.async_refresh()
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
 
         client.auth_failed = False
         await entry.runtime_data.async_refresh()

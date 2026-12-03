@@ -113,9 +113,10 @@ rules:
   repair-issues:
     status: done
     comment: |
-      A repair issue is raised when a carrier rejects the API credentials and goes
-      away after a good lookup, or when that carrier's credentials are cleared or
-      the provider changes. IMAP auth failures use reauth.
+      A repair issue is raised when a carrier rejects the API credentials. It only
+      goes away once that carrier accepts them again (a token or lookup works), or
+      when its credentials are cleared or the provider changes. A scan that never
+      asked the carrier anything leaves it alone. IMAP auth failures use reauth.
   stale-devices:
     status: exempt
     comment: Each config entry has exactly one service device that goes away with the entry.

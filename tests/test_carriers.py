@@ -98,9 +98,10 @@ async def test_usps(session: aiohttp.ClientSession, aioclient_mock: AiohttpClien
 async def test_oauth_rejected_credentials(
     session: aiohttp.ClientSession, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A 401 from the token endpoint flags auth_failed; a 500 doesn't."""
+    """A 401 from the token endpoint flags auth_failed; a 500 says nothing either way."""
     aioclient_mock.post(UPS_TOKEN_URL, status=401, json={"error": "invalid_client"})
     client = UpsClient(session, "id", "secret")
+    assert client.auth_failed is None
     assert await client.track("1Z") is None
     assert client.auth_failed is True
 
@@ -108,7 +109,7 @@ async def test_oauth_rejected_credentials(
     aioclient_mock.post(UPS_TOKEN_URL, status=500, text="oops")
     other = UpsClient(session, "id", "secret")
     assert await other.track("1Z") is None
-    assert other.auth_failed is False
+    assert other.auth_failed is None
 
 
 async def test_oauth_refresh_on_401(
@@ -217,6 +218,7 @@ async def test_dhl(session: aiohttp.ClientSession, aioclient_mock: AiohttpClient
         "MISSING": (404, {}),
         "LIST": (200, []),
         "DENIED": (401, {}),
+        "DOWN": (503, {}),
     }
 
     async def track(method: str, url: object, data: object) -> object:
@@ -232,6 +234,9 @@ async def test_dhl(session: aiohttp.ClientSession, aioclient_mock: AiohttpClient
     client = DhlClient(session, "key")
 
     assert await client.track("DENIED") is None
+    assert client.auth_failed is True
+    # A server error doesn't say the key works
+    await client.track("DOWN")
     assert client.auth_failed is True
     assert await client.track("OK") == {
         "delivery_status": "transit",
@@ -252,7 +257,7 @@ async def test_request_errors(
     aioclient_mock.get(DHL_TRACK_URL, exc=exc)
     client = DhlClient(session, "key")
     assert await client.track("X") is None
-    assert client.auth_failed is False
+    assert client.auth_failed is None
 
 
 async def test_oauth_base_needs_fetch_token(session: aiohttp.ClientSession) -> None:

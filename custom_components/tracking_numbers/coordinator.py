@@ -619,9 +619,16 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def _update_carrier_issues(self, clients: dict[str, CarrierClient]) -> None:
-        """Raise a repair issue for each carrier whose credentials were rejected."""
+        """Raise a repair issue for each carrier whose credentials were rejected.
+
+        The issue is only deleted once the carrier accepted them. A client that
+        hasn't made a request yet (no packages for it, or a fresh client after a
+        reload) leaves the issue alone.
+        """
         for code, client in clients.items():
             issue_id = f"carrier_auth_failed_{self.entry_id}_{code}"
+            if client.auth_failed is None:
+                continue
             if client.auth_failed:
                 ir.async_create_issue(
                     self.hass,
