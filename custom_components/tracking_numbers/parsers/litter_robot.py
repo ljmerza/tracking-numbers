@@ -1,8 +1,9 @@
 import logging
 import re
-from typing import Iterable
+from typing import Any, Iterable, cast
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, Tag
+from bs4.element import NavigableString
 from ..const import EMAIL_ATTR_BODY, fedex_regex, ups_regex, usps_regex
 
 
@@ -18,7 +19,7 @@ TRACKING_REGEXES: tuple[re.Pattern[str], ...] = (
 )
 
 
-def parse_litter_robot(email):
+def parse_litter_robot(email: dict[str, Any]) -> list[Any]:
     """Parse Litter Robot tracking numbers."""
     body = email.get(EMAIL_ATTR_BODY, '')
     tracking_numbers: list[str] = []
@@ -42,7 +43,7 @@ def parse_litter_robot(email):
 
     # Gather tracking numbers from link text or href attributes
     for element in soup.find_all('a'):
-        href = element.get('href') or ''
+        href = cast("str | None", element.get('href')) or ''
         anchor_text = element.get_text(' ', strip=True)
         search_space = ' '.join(part for part in (anchor_text, href) if part)
         if 'track' not in href.lower() and 'tracking' not in href.lower():

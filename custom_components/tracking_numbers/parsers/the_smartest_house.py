@@ -1,6 +1,7 @@
 import logging
 import quopri
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -24,7 +25,7 @@ LEGACY_QUERY_REGEX = re.compile(r'tracking_number=([0-9]+)')
 FLEX_USPS_REGEX = re.compile(r'94[\d\s-]{20,}')
 
 
-def parse_smartest_house(email):
+def parse_smartest_house(email: dict[str, Any]) -> list[Any]:
     """Parse the smartest house tracking numbers."""
     raw_body = email.get(EMAIL_ATTR_BODY, '')
     if not raw_body:
@@ -56,7 +57,7 @@ def parse_smartest_house(email):
             link_text = element.get_text(" ", strip=True)
             if link_text:
                 targets.append(link_text)
-            href = element.get('href')
+            href = cast("str | None", element.get('href'))
             if href:
                 href = href.strip()
                 if href.startswith('3D"') and href.endswith('"'):

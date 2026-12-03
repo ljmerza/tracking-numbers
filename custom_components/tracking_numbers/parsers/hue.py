@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_HUE = 'hue'
 EMAIL_DOMAIN_HUE = 'luzernsolutions'
 
 
-def parse_hue(email):
+def parse_hue(email: dict[str, Any]) -> list[Any]:
     """Parse Phillips Hue tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Hue] Starting parser")
 

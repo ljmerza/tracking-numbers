@@ -1,6 +1,7 @@
 import logging
 import re
 from urllib.parse import parse_qs, urlparse
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -17,7 +18,7 @@ _SHIPMENT_LINK_RE = re.compile(
 _ORDER_IN_SUBJECT_RE = re.compile(r'order\s*#\s*(\d+)', re.IGNORECASE)
 
 
-def parse_mixbook(email):
+def parse_mixbook(email: dict[str, Any]) -> list[Any]:
     """Parse Mixbook order shipment notifications.
 
     Mixbook ships the carrier tracking number only in the text/plain MIME part,
@@ -38,7 +39,7 @@ def parse_mixbook(email):
 
     shipment_link = None
     for a in soup.find_all('a', href=True):
-        href = a['href']
+        href = cast(str, a['href'])
         if _SHIPMENT_LINK_RE.match(href):
             shipment_link = href
             break
@@ -54,7 +55,7 @@ def parse_mixbook(email):
 
     order_number = None
     for a in soup.find_all('a', href=True):
-        qs = parse_qs(urlparse(a['href']).query)
+        qs = parse_qs(urlparse(cast(str, a['href'])).query)
         oid = (qs.get('oid') or [''])[0].strip()
         if oid:
             order_number = oid

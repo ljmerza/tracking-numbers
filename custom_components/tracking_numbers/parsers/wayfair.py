@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -10,9 +11,9 @@ ATTR_WAYFAIR = 'wayfair'
 EMAIL_DOMAIN_WAYFAIR = 'wayfair.com'
 
 
-def parse_wayfair(email):
+def parse_wayfair(email: dict[str, Any]) -> list[Any]:
     """Parse Wayfair tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug("Wayfair parser called")
     subject = email.get(EMAIL_ATTR_SUBJECT, '')
@@ -37,7 +38,7 @@ def parse_wayfair(email):
     _LOGGER.debug(f"Wayfair parser - Found {len(link_elements)} total links")
 
     for link_element in link_elements:
-        link = link_element.get('href')
+        link = cast("str | None", link_element.get('href'))
 
         if not link or not re.search(r'track[_-]package', link):
             continue
@@ -58,7 +59,7 @@ def parse_wayfair(email):
         # track-package links carry no order id; use another link (e.g. post_order/sdi?order_id=...)
         if not order_number:
             for other in link_elements:
-                other_id_match = re.search(r'order_id=(?:3D)?(\d+)', other.get('href') or '')
+                other_id_match = re.search(r'order_id=(?:3D)?(\d+)', cast("str | None", other.get('href')) or '')
                 if other_id_match:
                     order_number = other_id_match.group(1)
                     _LOGGER.debug(f"Wayfair parser - Order number from other link: {order_number}")

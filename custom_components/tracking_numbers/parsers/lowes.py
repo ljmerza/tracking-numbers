@@ -1,7 +1,8 @@
 import logging
 import re
+from typing import Any, cast
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
 
 
@@ -9,9 +10,9 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_LOWES = 'lowes'
 EMAIL_DOMAIN_LOWES = 'lowes.com'
 
-def parse_lowes(email):
+def parse_lowes(email: dict[str, Any]) -> list[Any]:
     """Parse Lowes tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
 
     _LOGGER.debug(f"[Lowes] Starting parser - Subject: {subject}")
@@ -21,8 +22,8 @@ def parse_lowes(email):
 
     for element in elements:
         if 'Tracking #' in element.text:
-          anchor = element.findChild("a" , recursive=False)
-          link = anchor.get('href')
+          anchor = cast(Tag, element.find("a" , recursive=False))
+          link = cast("str | None", anchor.get('href'))
 
           order_number = re.search(r'#(\d+)', email[EMAIL_ATTR_SUBJECT])
           if order_number:

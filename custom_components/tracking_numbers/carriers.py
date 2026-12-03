@@ -3,23 +3,24 @@
 Optional: used only when the status provider is set to "carriers" and the
 relevant carrier credentials are configured. Every client returns the same
 normalized dict as the TrackingMore client — {status, delivery_status,
-estimated_delivery} — or None on failure (logged, never raised into the
-coordinator's update loop). See const.py for endpoints and status maps.
+estimated_delivery} — or None on failure (never raised into the coordinator's
+update loop). Each client logs once when its carrier stops answering and once
+when it's back. See const.py for endpoints and status maps.
 
 USPS/UPS/FedEx authenticate with OAuth2 client-credentials (tokens cached and
 refreshed on expiry or a 401); DHL uses a simple API-key header.
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import logging
 import time
 import uuid
-from typing import Any
+from typing import Any, Protocol
 
 import aiohttp
 
+from .availability import AvailabilityLog
 from .const import (
     CARRIER_STATUS_LABELS,
     CARRIER_TIMEOUT,
@@ -46,6 +47,22 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 TRANSACTION_SRC = "ha-tracking-numbers"
+
+# HTTP statuses that mean the carrier rejected the configured credentials
+_AUTH_REJECTED = (400, 401, 403)
+
+
+class CarrierClient(Protocol):
+    """What the coordinator needs from a carrier client."""
+
+    code: str
+    name: str
+    # True when the carrier rejected the credentials, False once it accepted
+    # them, None until a request has told us either way
+    auth_failed: bool | None
+
+    async def track(self, tracking_number: str) -> dict[str, Any] | None:
+        """Return the normalized status for a tracking number, or None."""
 
 
 def _result(delivery_status: str, eta: str | None = None) -> dict[str, Any]:
@@ -77,7 +94,11 @@ def _ups_date(value: Any) -> str | None:
 
 
 async def _request(
-    session: aiohttp.ClientSession, method: str, url: str, **kwargs: Any
+    session: aiohttp.ClientSession,
+    availability: AvailabilityLog,
+    method: str,
+    url: str,
+    **kwargs: Any,
 ) -> tuple[int | None, Any]:
     """Perform a request; return (http_status, parsed_json) or (None, None)."""
     try:
@@ -89,17 +110,27 @@ async def _request(
             except Exception:  # pylint: disable=broad-except
                 body = None
             return resp.status, body
-    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-        _LOGGER.warning("Carrier request failed %s %s: %s", method, url, err)
     except Exception as err:  # pylint: disable=broad-except
-        _LOGGER.warning("Unexpected carrier error %s %s: %s", method, url, err)
+        # aiohttp.ClientError, TimeoutError or anything unexpected
+        availability.failed(f"{method} {url} failed: {err!r}")
     return None, None
+
+
+def _note_answer(availability: AvailabilityLog, status: int | None) -> None:
+    """Record whether a tracking request got a usable answer."""
+    if status is None:
+        return  # _request already recorded the failure
+    if status in (401, 403) or status >= 500:
+        availability.failed(f"HTTP {status}")
+    else:
+        availability.succeeded()
 
 
 class _OAuthCarrierClient:
     """Base for OAuth2 client-credentials carriers with token caching."""
 
     code = ""
+    name = ""
     token_ttl_fallback = 3600  # seconds; overridden per carrier
 
     def __init__(
@@ -110,19 +141,27 @@ class _OAuthCarrierClient:
         self._client_secret = client_secret
         self._token: str | None = None
         self._token_expiry = 0.0
+        # The token endpoint's verdict on the credentials (repair issue)
+        self.auth_failed: bool | None = None
+        self._availability = AvailabilityLog(_LOGGER, self.name)
 
-    async def _fetch_token(self) -> dict[str, Any] | None:
+    async def _fetch_token(self) -> tuple[int | None, Any]:
         raise NotImplementedError
 
     async def _get_token(self, force: bool = False) -> str | None:
         if not force and self._token and time.monotonic() < self._token_expiry:
             return self._token
-        data = await self._fetch_token()
-        token = (data or {}).get("access_token")
-        if not token:
-            _LOGGER.warning("%s: could not obtain OAuth token", self.code)
+        status, body = await self._fetch_token()
+        data: dict[str, Any] = body if isinstance(body, dict) else {}
+        token = data.get("access_token")
+        if not token or not isinstance(token, str):
+            if status is not None:  # else _request already recorded the failure
+                self._availability.failed(f"could not get an OAuth token (HTTP {status})")
+            if status in _AUTH_REJECTED:
+                self.auth_failed = True
             self._token = None
             return None
+        self.auth_failed = False
         try:
             ttl = int(data.get("expires_in") or self.token_ttl_fallback)
         except (TypeError, ValueError):
@@ -139,23 +178,30 @@ class _OAuthCarrierClient:
         if not token:
             return None, None
         headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {token}"}
-        status, body = await _request(self._session, method, url, headers=headers, **kwargs)
+        status, body = await _request(
+            self._session, self._availability, method, url, headers=headers, **kwargs
+        )
         if status == 401:  # token may be stale; refresh once and retry
             token = await self._get_token(force=True)
             if not token:
                 return None, None
             headers["Authorization"] = f"Bearer {token}"
-            status, body = await _request(self._session, method, url, headers=headers, **kwargs)
+            status, body = await _request(
+                self._session, self._availability, method, url, headers=headers, **kwargs
+            )
+        _note_answer(self._availability, status)
         return status, body
 
 
 class UspsClient(_OAuthCarrierClient):
     code = "usps"
+    name = "USPS"
     token_ttl_fallback = 28800  # ~8h
 
-    async def _fetch_token(self) -> dict[str, Any] | None:
-        _, body = await _request(
+    async def _fetch_token(self) -> tuple[int | None, Any]:
+        return await _request(
             self._session,
+            self._availability,
             "POST",
             USPS_TOKEN_URL,
             json={
@@ -165,7 +211,6 @@ class UspsClient(_OAuthCarrierClient):
                 "scope": "tracking",
             },
         )
-        return body
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
         status, body = await self._authed_request(
@@ -191,20 +236,21 @@ class UspsClient(_OAuthCarrierClient):
 
 class UpsClient(_OAuthCarrierClient):
     code = "ups"
+    name = "UPS"
     token_ttl_fallback = 3600  # ~1h since 2026-04-01
 
-    async def _fetch_token(self) -> dict[str, Any] | None:
+    async def _fetch_token(self) -> tuple[int | None, Any]:
         basic = base64.b64encode(
             f"{self._client_id}:{self._client_secret}".encode()
         ).decode()
-        _, body = await _request(
+        return await _request(
             self._session,
+            self._availability,
             "POST",
             UPS_TOKEN_URL,
             data={"grant_type": "client_credentials"},
             headers={"Authorization": f"Basic {basic}"},
         )
-        return body
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
         status, body = await self._authed_request(
@@ -234,11 +280,13 @@ class UpsClient(_OAuthCarrierClient):
 
 class FedexClient(_OAuthCarrierClient):
     code = "fedex"
+    name = "FedEx"
     token_ttl_fallback = 3600  # ~1h
 
-    async def _fetch_token(self) -> dict[str, Any] | None:
-        _, body = await _request(
+    async def _fetch_token(self) -> tuple[int | None, Any]:
+        return await _request(
             self._session,
+            self._availability,
             "POST",
             FEDEX_TOKEN_URL,
             data={
@@ -247,7 +295,6 @@ class FedexClient(_OAuthCarrierClient):
                 "client_secret": self._client_secret,
             },
         )
-        return body
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
         _, body = await self._authed_request(
@@ -282,19 +329,31 @@ class FedexClient(_OAuthCarrierClient):
 
 class DhlClient:
     code = "dhl"
+    name = "DHL"
 
     def __init__(self, session: aiohttp.ClientSession, api_key: str) -> None:
         self._session = session
         self._api_key = api_key
+        # DHL's verdict on the API key (repair issue)
+        self.auth_failed: bool | None = None
+        self._availability = AvailabilityLog(_LOGGER, self.name)
 
     async def track(self, tracking_number: str) -> dict[str, Any] | None:
         status, body = await _request(
             self._session,
+            self._availability,
             "GET",
             DHL_TRACK_URL,
             params={"trackingNumber": tracking_number},
             headers={"DHL-API-Key": self._api_key},
         )
+        if status in (401, 403):
+            self._availability.failed(f"API key rejected (HTTP {status})")
+            self.auth_failed = True
+            return None
+        _note_answer(self._availability, status)
+        if status is not None and status < 500:
+            self.auth_failed = False
         if status == 404:
             return _result("notfound")
         if not isinstance(body, dict):
@@ -311,9 +370,9 @@ class DhlClient:
 
 def build_carrier_clients(
     session: aiohttp.ClientSession, options: dict[str, Any]
-) -> dict[str, Any]:
+) -> dict[str, CarrierClient]:
     """Return {carrier_code: client} for carriers that have credentials set."""
-    clients: dict[str, Any] = {}
+    clients: dict[str, CarrierClient] = {}
 
     usps_id = options.get(CONF_USPS_CLIENT_ID)
     usps_secret = options.get(CONF_USPS_CLIENT_SECRET)

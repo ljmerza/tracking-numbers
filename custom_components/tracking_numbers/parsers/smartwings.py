@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -31,7 +32,7 @@ _CONFIRMED_RE = re.compile(r'\border\s+#\s*\d+\s+confirmed\b|thank\s+you\s+for\s
 _ORDER_LINK = 'https://www.smartwingshome.com/account'
 
 
-def parse_smartwings(email):
+def parse_smartwings(email: dict[str, Any]) -> list[Any]:
     """Parse SmartWings (Shopify) shipment notifications.
 
     Handles both "A shipment from order #N is on the way" and "... has been
@@ -39,7 +40,7 @@ def parse_smartwings(email):
     confirmation emails carry no tracking number and yield an order-only entry
     (``tracking_number == order_number``) until the shipment email arrives.
     """
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A') or 'N/A'
     body = email.get(EMAIL_ATTR_BODY, '') or ''
 
@@ -58,7 +59,7 @@ def parse_smartwings(email):
         order_number = match.group(1)
         _LOGGER.debug(f"[SmartWings] Found order number: {order_number}")
 
-    def _add_tracking_number(number):
+    def _add_tracking_number(number: str) -> None:
         number = number.strip().upper()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return

@@ -1,6 +1,7 @@
 import logging
 import quopri
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -16,7 +17,7 @@ _COSTWAY_TRACKING_RE = re.compile(
 )
 
 
-def parse_costway(email):
+def parse_costway(email: dict[str, Any]) -> list[Any]:
     """Parse Costway shipment notification tracking numbers."""
     subject = email.get(EMAIL_ATTR_SUBJECT, '') or ''
     raw_body = email.get(EMAIL_ATTR_BODY, '') or ''

@@ -1,6 +1,7 @@
 import logging
 import quopri
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 
@@ -12,7 +13,7 @@ ATTR_MOEN = 'moen'
 EMAIL_DOMAIN_MOEN = 'moen.com'
 
 
-def _decode_body(raw_body):
+def _decode_body(raw_body: str | bytes | None) -> str:
     """Decode quoted-printable Moen emails to plain HTML."""
     if raw_body is None:
         return ''
@@ -33,9 +34,9 @@ def _decode_body(raw_body):
     return raw_body.decode('utf-8', errors='ignore')
 
 
-def parse_moen(email):
+def parse_moen(email: dict[str, Any]) -> list[Any]:
     """Parse Moen tracking emails."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
 
     _LOGGER.debug(f"[Moen] Starting parser - Subject: {subject}")
@@ -50,7 +51,7 @@ def parse_moen(email):
     soup = BeautifulSoup(body or '', 'html.parser')
 
     for anchor in soup.find_all('a', href=True):
-        href = anchor['href']
+        href = cast(str, anchor['href'])
         if not href:
             continue
 

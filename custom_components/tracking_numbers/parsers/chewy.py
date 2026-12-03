@@ -2,6 +2,7 @@ import logging
 import re
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -18,7 +19,7 @@ CHEWY_TRACK_LINK_RE = re.compile(
 ORDER_NUMBER_RE = re.compile(r'Order\s*#\s*([0-9]+)', re.IGNORECASE)
 
 
-def parse_chewy(email):
+def parse_chewy(email: dict[str, Any]) -> list[Any]:
     """Parse Chewy tracking links and order identifiers."""
     body = email.get(EMAIL_ATTR_BODY, '') or ''
 
@@ -68,7 +69,7 @@ def parse_chewy(email):
     return tracking_entries
 
 
-def _entry_from_link(raw_link: str) -> dict | None:
+def _entry_from_link(raw_link: str) -> dict[str, Any] | None:
     """Build a tracking entry from a Chewy tracking URL."""
     decoded_link = unescape(raw_link.strip())
     parsed = urlparse(decoded_link)

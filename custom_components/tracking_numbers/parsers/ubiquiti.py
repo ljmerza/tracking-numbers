@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -11,9 +12,9 @@ ATTR_UBIQUITI  = 'ubiquiti'
 EMAIL_DOMAIN_UBIQUITI = 'ui.com'
 
 
-def parse_ubiquiti(email):
+def parse_ubiquiti(email: dict[str, Any]) -> list[Any]:
     """Parse Ubiquiti tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     order_number = None
 
     subject = email[EMAIL_ATTR_SUBJECT]
@@ -44,7 +45,7 @@ def parse_ubiquiti(email):
     order_link = None
 
     for link_tag in links:
-        href = link_tag.get('href')
+        href = cast("str | None", link_tag.get('href'))
         if not href:
             continue
 

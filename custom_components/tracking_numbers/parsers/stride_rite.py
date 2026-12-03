@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -25,9 +26,9 @@ _STRIDE_RITE_TEXT_RES = (
 )
 
 
-def parse_stride_rite(email):
+def parse_stride_rite(email: dict[str, Any]) -> list[Any]:
     """Parse Stride Rite tracking numbers along with the order they belong to."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
     body = email.get(EMAIL_ATTR_BODY, '')
 
@@ -48,12 +49,12 @@ def parse_stride_rite(email):
 
     order_link = None
     for link_element in soup.find_all('a'):
-        href = (link_element.get('href') or '').strip()
+        href = (cast("str | None", link_element.get('href')) or '').strip()
         if href and _STRIDE_RITE_VIEW_ORDER_RE.search(link_element.get_text(' ', strip=True)):
             order_link = href
             break
 
-    def _add_tracking_number(number, carrier=None):
+    def _add_tracking_number(number: str, carrier: str | None = None) -> None:
         number = number.strip().upper()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return

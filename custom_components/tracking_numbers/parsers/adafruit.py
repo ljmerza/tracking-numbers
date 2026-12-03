@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_ADAFRUIT = 'adafruit'
 EMAIL_DOMAIN_ADAFRUIT = 'adafruit.com'
 
 
-def parse_adafruit(email):
+def parse_adafruit(email: dict[str, Any]) -> list[Any]:
     """Parse Adafruit tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Adafruit] Starting parser")
 

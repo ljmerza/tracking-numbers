@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_ADAM_AND_EVE  = 'adam_and_eve'
 EMAIL_DOMAIN_ADAM_AND_EVE = 'adamandeve.com'
 
 
-def parse_adam_and_eve(email):
+def parse_adam_and_eve(email: dict[str, Any]) -> list[Any]:
     """Parse Adam & Eve tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Adam Eve] Starting parser")
 
@@ -24,7 +25,7 @@ def parse_adam_and_eve(email):
             if match and match.group(1) not in tracking_numbers:
                 tracking_numbers.append(match.group(1))
 
-        href = link.get('href') or ''
+        href = cast("str | None", link.get('href')) or ''
         href_match = re.search(r'trackingnumber=(\d{26})', href)
         if href_match and href_match.group(1) not in tracking_numbers:
             tracking_numbers.append(href_match.group(1))

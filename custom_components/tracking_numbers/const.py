@@ -6,6 +6,7 @@ DOMAIN = "tracking_numbers"
 # Services
 SERVICE_ADD_MANUAL_TRACKING_NUMBER = "add_manual_tracking_number"
 SERVICE_REMOVE_TRACKING_NUMBER = "remove_tracking_number"
+SERVICE_REFRESH = "refresh"
 
 # Configuration keys
 CONF_EMAIL = 'email'

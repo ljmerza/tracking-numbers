@@ -1,6 +1,7 @@
 import logging
 import quopri
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from bs4.element import PreformattedString
@@ -38,14 +39,14 @@ tracking_regexes = (
     re.compile(FEDEX_TRACKING_NUMBER_REGEX),
 )
 
-def parse_thrift_books(email):
+def parse_thrift_books(email: dict[str, Any]) -> list[Any]:
     """Parse thrift books tracking numbers."""
     body = email.get(EMAIL_ATTR_BODY, '')
     if not body:
         _LOGGER.debug("[Thriftbooks] Empty email body received; skipping")
         return []
 
-    tracking_entries: list[dict] = []
+    tracking_entries: list[dict[str, Any]] = []
     seen: set[str] = set()
 
     def _add_entry(number: str, link: str | None = None) -> None:
@@ -69,7 +70,7 @@ def parse_thrift_books(email):
     track_link_priority = 99  # lower is better
     track_link_length = 0
     for element in soup.find_all('a'):
-        raw_href = element.get('href')
+        raw_href = cast("str | None", element.get('href'))
         href = None
         if raw_href:
             href = raw_href.strip()
@@ -121,7 +122,8 @@ def parse_thrift_books(email):
                     continue
                 if neighbor.parent is not None and neighbor.parent.name in non_visible_tags:
                     continue
-                order_numbers.add(order_number_neighbor_pattern.search(neighbor).group(1))
+                # The string matched the pattern in find_all_next, so search() can't miss
+                order_numbers.add(cast(re.Match[str], order_number_neighbor_pattern.search(neighbor)).group(1))
                 break
 
     for order_number in order_numbers:

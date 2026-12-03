@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT
@@ -18,9 +19,9 @@ def _normalize_link(raw_link: str) -> str:
     return re.sub(r'\s+', '', link.strip())
 
 
-def parse_etsy(email):
+def parse_etsy(email: dict[str, Any]) -> list[Any]:
     """Parse Etsy shipping emails for order tracking."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     subject = email.get(EMAIL_ATTR_SUBJECT, '')
     body = email.get(EMAIL_ATTR_BODY, '')
@@ -52,7 +53,7 @@ def parse_etsy(email):
     for anchor in soup.find_all('a'):
         anchor_text = (anchor.get_text() or '').strip()
         if re.search(TRACK_LINK_TEXT_PATTERN, anchor_text):
-            tracking_link = anchor.get('href')
+            tracking_link = cast("str | None", anchor.get('href'))
             if tracking_link:
                 tracking_link = _normalize_link(tracking_link)
                 _LOGGER.debug("[Etsy] Found tracking link: %s", tracking_link)

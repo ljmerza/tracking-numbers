@@ -1,6 +1,7 @@
 import logging
 import quopri
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, ups_regex
@@ -16,7 +17,7 @@ _UPS_INLINE_PATTERN = re.compile(r'\b1Z[A-Z0-9]{16}\b', re.IGNORECASE)
 _TRACK_NUM_PARAM = re.compile(r'tracknums(?:=|%3D)([A-Z0-9]+)', re.IGNORECASE)
 
 
-def parse_house_of_noa(email):
+def parse_house_of_noa(email: dict[str, Any]) -> list[Any]:
     """Parse House of Noa tracking numbers."""
     body = email.get(EMAIL_ATTR_BODY, '')
     tracking_numbers: list[dict[str, str]] = []
@@ -33,7 +34,7 @@ def parse_house_of_noa(email):
 
     # Extract tracking info from explicit UPS tracking links
     for anchor in soup.find_all('a', href=True):
-        raw_href = anchor.get('href')
+        raw_href = cast("str | None", anchor.get('href'))
         href = _qp_decode(raw_href)
         if not href:
             continue
@@ -60,7 +61,12 @@ def parse_house_of_noa(email):
     return tracking_numbers
 
 
-def _append_tracking(tracking_numbers, seen, tracking_number, link=None):
+def _append_tracking(
+    tracking_numbers: list[dict[str, str]],
+    seen: set[str],
+    tracking_number: str | None,
+    link: str | None = None,
+) -> None:
     """Append a new tracking entry if it is unique."""
     if not tracking_number or tracking_number in seen:
         return

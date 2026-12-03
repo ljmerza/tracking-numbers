@@ -1,17 +1,18 @@
 """Thin async client for the TrackingMore v4 tracking API.
 
 Optional: used only when the user configures a TrackingMore API key. Failures are
-swallowed (logged, return ``None``) so a flaky/expired key never breaks the
-coordinator's update loop. See const.py for endpoints, limits, and courier maps.
+swallowed (return ``None``) so a flaky/expired key never breaks the
+coordinator's update loop. An outage is logged once when it starts and once
+when TrackingMore answers again. See const.py for endpoints, limits, and courier maps.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
 import aiohttp
 
+from .availability import AvailabilityLog
 from .const import (
     TRACKINGMORE_BASE_URL,
     TRACKINGMORE_GET_BATCH,
@@ -32,6 +33,10 @@ class TrackingMoreClient:
     def __init__(self, session: aiohttp.ClientSession, api_key: str) -> None:
         self._session = session
         self._api_key = api_key
+        # True when TrackingMore rejected the API key, False once it accepted
+        # it, None until a request has told us either way (repair issue)
+        self.auth_failed: bool | None = None
+        self._availability = AvailabilityLog(_LOGGER, "TrackingMore")
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -55,12 +60,25 @@ class TrackingMoreClient:
             ) as resp:
                 # TrackingMore encodes API-level errors in the JSON body, so parse
                 # regardless of HTTP status (content_type=None tolerates odd types).
-                return await resp.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            _LOGGER.warning("TrackingMore %s %s failed: %s", method, path, err)
+                http_status = resp.status
+                body = await resp.json(content_type=None)
         except Exception as err:  # pylint: disable=broad-except
-            _LOGGER.warning("Unexpected TrackingMore error on %s %s: %s", method, path, err)
-        return None
+            # aiohttp.ClientError, TimeoutError or anything unexpected
+            self._availability.failed(f"{method} {path} failed: {err!r}")
+            return None
+
+        meta = body.get("meta") if isinstance(body, dict) else None
+        api_code = meta.get("code") if isinstance(meta, dict) else None
+        if http_status in (401, 403) or api_code == 401:
+            self._availability.failed(f"API key rejected (HTTP {http_status})")
+            self.auth_failed = True
+            return None
+        if http_status >= 500:
+            self._availability.failed(f"HTTP {http_status}")
+            return None
+        self._availability.succeeded()
+        self.auth_failed = False
+        return body if isinstance(body, dict) else None
 
     @staticmethod
     def _normalize(data: dict[str, Any]) -> dict[str, Any]:

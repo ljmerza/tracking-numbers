@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -10,9 +11,9 @@ ATTR_DHL = 'dhl'
 EMAIL_DOMAIN_DHL = 'dhl'
 
 
-def parse_dhl(email):
+def parse_dhl(email: dict[str, Any]) -> list[Any]:
     """Parse DHL tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug(f"[Dhl] Starting parser")
 

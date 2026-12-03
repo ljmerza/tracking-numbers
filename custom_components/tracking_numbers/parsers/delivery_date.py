@@ -9,6 +9,7 @@ resolves them against the email's send date.
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone, tzinfo
+from typing import Any
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_DATE, EMAIL_ATTR_SUBJECT
@@ -95,7 +96,7 @@ _YEAR_ROLLOVER_DAYS = 180
 _INVISIBLE_RE = re.compile('[­͏​-‏⁠-⁩﻿]')
 
 
-def _email_text(email) -> str:
+def _email_text(email: dict[str, Any]) -> str:
     """Subject plus visible body text, whitespace-collapsed."""
     subject = email.get(EMAIL_ATTR_SUBJECT) or ''
     body = email.get(EMAIL_ATTR_BODY) or ''
@@ -105,7 +106,7 @@ def _email_text(email) -> str:
     return re.sub(r'[ \t\r\f\v\xa0]+', ' ', text)
 
 
-def _reference_date(email, tz: tzinfo | None) -> date:
+def _reference_date(email: dict[str, Any], tz: tzinfo | None) -> date:
     """The email's send date in the user's timezone (falls back to today)."""
     raw = email.get(EMAIL_ATTR_DATE)
     sent = None
@@ -126,7 +127,7 @@ def _reference_date(email, tz: tzinfo | None) -> date:
     return sent.date()
 
 
-def _resolve(match: re.Match, reference: date, *, past: bool) -> date | None:
+def _resolve(match: re.Match[str], reference: date, *, past: bool) -> date | None:
     """Turn one _DATE_PATTERN match into a calendar date."""
     groups = match.groupdict()
     try:
@@ -137,11 +138,10 @@ def _resolve(match: re.Match, reference: date, *, past: bool) -> date | None:
         elif groups.get('num_month'):
             month = int(groups['num_month'])
             day = int(groups['num_day'])
-            year = groups.get('num_year')
-            if year:
-                year = int(year)
-                if year < 100:
-                    year += 2000
+            num_year = groups.get('num_year')
+            year = int(num_year) if num_year else None
+            if year is not None and year < 100:
+                year += 2000
         elif groups.get('relative'):
             offset = 1 if groups['relative'].lower() in ('tomorrow', 'overnight') else 0
             return reference + timedelta(days=offset)
@@ -213,7 +213,7 @@ def _date_after(text: str, start: int, reference: date, *, past: bool) -> date |
     return resolved
 
 
-def extract_delivery_dates(email, tz: tzinfo | None = None) -> dict[str, str]:
+def extract_delivery_dates(email: dict[str, Any], tz: tzinfo | None = None) -> dict[str, str]:
     """Return the delivery dates an email mentions, as YYYY-MM-DD strings.
 
     Keys are only present when found: `estimated_delivery` and/or
@@ -253,7 +253,7 @@ def extract_delivery_dates(email, tz: tzinfo | None = None) -> dict[str, str]:
     return found
 
 
-def apply_delivery_dates(items: list[dict], dates: dict[str, str]) -> list[dict]:
+def apply_delivery_dates(items: list[dict[str, Any]], dates: dict[str, str]) -> list[dict[str, Any]]:
     """Fill email-level dates onto parser results that didn't set their own."""
     if not dates:
         return items

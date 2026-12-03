@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -26,9 +27,9 @@ _STEIFF_TEXT_RES = (
 )
 
 
-def parse_steiff(email):
+def parse_steiff(email: dict[str, Any]) -> list[Any]:
     """Parse Steiff tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
     body = email.get(EMAIL_ATTR_BODY, '')
 
@@ -45,7 +46,7 @@ def parse_steiff(email):
         _LOGGER.debug("[Steiff] Not a shipping email; skipping")
         return tracking_numbers
 
-    def _add_tracking_number(number, link=None):
+    def _add_tracking_number(number: str, link: str | None = None) -> None:
         number = number.strip()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return
@@ -57,7 +58,7 @@ def parse_steiff(email):
 
     carrier_links = []
     for link_element in soup.find_all('a', href=True):
-        href = link_element['href'].strip()
+        href = cast(str, link_element['href']).strip()
         match = _STEIFF_HREF_RE.search(href)
         if match:
             _add_tracking_number(match.group(1), href)

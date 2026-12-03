@@ -2,6 +2,7 @@ import logging
 import quopri
 import re
 from urllib.parse import parse_qs, unquote, urlparse
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import EMAIL_ATTR_BODY
@@ -23,10 +24,10 @@ _CARRIER_MAP = {
 }
 
 
-def parse_dsw(email):
+def parse_dsw(email: dict[str, Any]) -> list[Any]:
     """Parse DSW tracking numbers."""
     body = email.get(EMAIL_ATTR_BODY, '') or ''
-    tracking_entries: list[dict] = []
+    tracking_entries: list[dict[str, Any]] = []
     seen_numbers: set[str] = set()
 
     if not body:
@@ -57,7 +58,7 @@ def parse_dsw(email):
 
     # Extract tracking info from anchor tags first
     for anchor in soup.find_all('a', href=True):
-        href = anchor['href']
+        href = cast(str, anchor['href'])
         if not href or 'tracking_numbers' not in href.lower():
             continue
 

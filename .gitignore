@@ -5,3 +5,8 @@ email.log
 custom_components/tracking_numbers/.claude/
 
 .data/
+.venv/
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

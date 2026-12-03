@@ -5,26 +5,40 @@ add_manual_tracking_number:
       description: Tracking Number
       example: '1Z9999999999999999'
       required: true
+      selector:
+        text:
     entity_id:
       description: Target Tracking Numbers sensor entity ID
       example: sensor.user_gmail_com_tracking_numbers
       required: true
+      selector:
+        entity:
+          integration: tracking_numbers
+          domain: sensor
     link:
       description: Optional tracking URL to open from the card
       example: 'https://www.ups.com/track?loc=en_US&tracknum=1Z9999999999999999'
       required: false
+      selector:
+        text:
     carrier:
       description: Carrier name (UPS, USPS, etc.)
       example: 'UPS'
       required: false
+      selector:
+        text:
     origin:
       description: Retailer or sender label
       example: 'Custom Order'
       required: false
+      selector:
+        text:
     status:
       description: Optional status text to display
       example: 'Out for delivery'
       required: false
+      selector:
+        text:
 remove_tracking_number:
   description: Remove a manual tracking number or hide an email-derived package
   fields:
@@ -32,7 +46,24 @@ remove_tracking_number:
       description: Tracking Number to remove or hide
       example: '1Z9999999999999999'
       required: true
+      selector:
+        text:
     entity_id:
       description: Target Tracking Numbers sensor entity ID
       example: sensor.user_gmail_com_tracking_numbers
       required: true
+      selector:
+        entity:
+          integration: tracking_numbers
+          domain: sensor
+refresh:
+  description: Scan email for new tracking numbers now
+  fields:
+    entity_id:
+      description: Only refresh this sensor's account (all accounts when empty)
+      example: sensor.user_gmail_com_tracking_numbers
+      required: false
+      selector:
+        entity:
+          integration: tracking_numbers
+          domain: sensor

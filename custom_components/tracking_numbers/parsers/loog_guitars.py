@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 
@@ -14,9 +15,9 @@ _TRACKING_TEXT_REGEX = re.compile(r'Other tracking number:\s*([A-Z0-9]+)', re.IG
 _VEHO_LINK_REGEX = re.compile(r'trackingId[/=]([A-Z0-9]+)', re.IGNORECASE)
 
 
-def parse_loog_guitars(email):
+def parse_loog_guitars(email: dict[str, Any]) -> list[Any]:
     """Parse Loog Guitars tracking numbers (Veho)."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     _LOGGER.debug("[Loog Guitars] Starting parser")
 
@@ -46,7 +47,7 @@ def parse_loog_guitars(email):
         tracking_numbers.append(entry)
 
     for anchor in soup.find_all('a', href=True):
-        href = anchor['href']
+        href = cast(str, anchor['href'])
         match = _VEHO_LINK_REGEX.search(href)
         if match:
             _add_tracking(match.group(1), link=href.strip())

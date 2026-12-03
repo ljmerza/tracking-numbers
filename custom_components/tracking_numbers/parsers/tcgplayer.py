@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any, cast
 
 from bs4 import BeautifulSoup
 from ..const import (
@@ -30,9 +31,9 @@ _TCGPLAYER_TEXT_RES = (
 _TCGPLAYER_CARRIER_RES = (re.compile(usps_regex), re.compile(ups_regex))
 
 
-def parse_tcgplayer(email):
+def parse_tcgplayer(email: dict[str, Any]) -> list[Any]:
     """Parse TCGplayer tracking numbers."""
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
     subject = email.get(EMAIL_ATTR_SUBJECT, 'N/A')
     body = email.get(EMAIL_ATTR_BODY, '')
 
@@ -48,7 +49,7 @@ def parse_tcgplayer(email):
     order_number = None
     order_link = None
     for link_element in soup.find_all('a'):
-        href = (link_element.get('href') or '').strip()
+        href = (cast("str | None", link_element.get('href')) or '').strip()
         match = _TCGPLAYER_ORDER_HREF_RE.search(href)
         if match:
             order_number = match.group(1)
@@ -64,7 +65,12 @@ def parse_tcgplayer(email):
     if order_number:
         _LOGGER.debug(f"[TCGplayer] Found order number: {order_number}")
 
-    def _add_tracking_number(number, link=None, order=None, order_href=None):
+    def _add_tracking_number(
+        number: str,
+        link: str | None = None,
+        order: str | None = None,
+        order_href: str | None = None,
+    ) -> None:
         number = number.strip()
         if not number or number in [x['tracking_number'] for x in tracking_numbers]:
             return
@@ -80,7 +86,7 @@ def parse_tcgplayer(email):
 
     # TCGplayer Direct: <a href="https://tcgp.shipment.co/track/<num>">Track Your Package -- <num></a>
     for link_element in soup.find_all('a'):
-        href = (link_element.get('href') or '').strip()
+        href = (cast("str | None", link_element.get('href')) or '').strip()
         match = _TCGPLAYER_LINK_TEXT_RE.search(link_element.get_text(' ', strip=True))
         if not match:
             match = _TCGPLAYER_LINK_HREF_RE.search(href)
@@ -104,7 +110,7 @@ def parse_tcgplayer(email):
     # number; fall back to the seller order number and link to the order history.
     if not tracking_numbers and _TCGPLAYER_SHIPPED_RE.search(subject):
         for link_element in soup.find_all('a'):
-            href = (link_element.get('href') or '').strip()
+            href = (cast("str | None", link_element.get('href')) or '').strip()
             match = _TCGPLAYER_ORDER_HREF_RE.search(href)
             if match:
                 _add_tracking_number(match.group(1), href, match.group(1), href)

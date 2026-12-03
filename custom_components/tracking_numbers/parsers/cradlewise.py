@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from ..const import EMAIL_ATTR_BODY, EMAIL_ATTR_SUBJECT, ups_regex
 
@@ -14,13 +15,13 @@ _LABELED_TRACKING_RE = re.compile(
 )
 
 
-def parse_cradlewise(email):
+def parse_cradlewise(email: dict[str, Any]) -> list[Any]:
     """Parse Cradlewise shipment notifications.
 
     Cradlewise ships via Shopify; the carrier tracking number appears inline as
     ``UPS tracking number: 1Z...`` in both the text/plain and HTML bodies.
     """
-    tracking_numbers = []
+    tracking_numbers: list[Any] = []
 
     subject = email.get(EMAIL_ATTR_SUBJECT, '') or ''
     body = email.get(EMAIL_ATTR_BODY, '') or ''

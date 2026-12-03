@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup
 
@@ -18,9 +19,9 @@ def _normalize_body(raw_body: str) -> str:
     return body
 
 
-def parse_switchbot(email):
+def parse_switchbot(email: dict[str, Any]) -> list[Any]:
     """Parse SwitchBot shipping emails for carrier tracking numbers."""
-    tracking_numbers: list[dict] = []
+    tracking_numbers: list[dict[str, Any]] = []
 
     body = _normalize_body(email.get(EMAIL_ATTR_BODY, ''))
     soup = BeautifulSoup(body, 'html.parser')
@@ -41,7 +42,7 @@ def parse_switchbot(email):
 
     # Deduplicate while preserving order.
     seen: set[str] = set()
-    deduped: list[dict] = []
+    deduped: list[dict[str, Any]] = []
     for entry in tracking_numbers:
         tn = str(entry.get('tracking_number', '') or '').strip()
         if not tn or tn in seen:
