@@ -226,7 +226,6 @@ If your email password changes or the app password gets revoked Home Assistant w
 - Only reads email over IMAP so it needs a mailbox that supports it, there's no Gmail API or Outlook Graph support.
 - Packages only come from emails the parsers recognize, see the list at the top.
 - Retailer order numbers (Amazon, Chewy and so on) don't get live status since they aren't carrier tracking numbers.
-- The IMAP library isn't async so each scan runs in a worker thread.
 
 ## Removing the Integration
 

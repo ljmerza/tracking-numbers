@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from imapclient.exceptions import IMAPClientError, LoginError
+from aioimaplib import AioImapException
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -21,7 +21,7 @@ from custom_components.tracking_numbers.const import (
     STATUS_PROVIDER_CARRIERS,
 )
 
-from .conftest import EMAIL, ENTRY_DATA, setup_entry
+from .conftest import EMAIL, ENTRY_DATA, reject_login, reject_select, setup_entry
 
 USER_INPUT = {
     "email": "New.User@Example.com",
@@ -82,8 +82,10 @@ async def test_user_flow(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None
         "trackingmore_api_key": "tm-key",
     }
     mock_flow_imap.login.assert_called_once_with("New.User@Example.com", "secret")
-    mock_flow_imap.select_folder.assert_called_once_with("Shipping", readonly=True)
+    mock_flow_imap.select.assert_called_once_with('"Shipping"')
     mock_flow_imap.logout.assert_called_once()
+    # Only logs in, no search or fetch
+    mock_flow_imap.uid_search.assert_not_called()
 
 
 async def test_user_flow_defaults(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None:
@@ -104,21 +106,25 @@ async def test_user_flow_defaults(hass: HomeAssistant, mock_flow_imap: MagicMock
 
 
 @pytest.mark.parametrize(
-    ("side_effect", "error"),
+    ("method", "side_effect", "error"),
     [
-        (LoginError("nope"), "invalid_auth"),
-        (IMAPClientError("down"), "cannot_connect"),
-        (OSError("refused"), "cannot_connect"),
+        ("login", reject_login, "invalid_auth"),
+        ("login", AioImapException("BYE"), "cannot_connect"),
+        ("login", TimeoutError(), "cannot_connect"),
+        ("wait_hello_from_server", OSError("refused"), "cannot_connect"),
+        ("select", reject_select, "cannot_connect"),
     ],
 )
 async def test_user_flow_errors_then_recover(
     hass: HomeAssistant,
     mock_flow_imap: MagicMock,
-    side_effect: Exception,
+    method: str,
+    side_effect: object,
     error: str,
 ) -> None:
     """Show the error, then create the entry once the login works."""
-    mock_flow_imap.login.side_effect = side_effect
+    working = getattr(mock_flow_imap, method).side_effect
+    getattr(mock_flow_imap, method).side_effect = side_effect
     mock_flow_imap.logout.side_effect = OSError("already closed")
 
     result = await hass.config_entries.flow.async_init(
@@ -130,7 +136,7 @@ async def test_user_flow_errors_then_recover(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
 
-    mock_flow_imap.login.side_effect = None
+    getattr(mock_flow_imap, method).side_effect = working
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], dict(USER_INPUT)
     )
@@ -180,14 +186,15 @@ async def test_reauth(
     assert result["step_id"] == "reauth_confirm"
     assert result["description_placeholders"]["email"] == EMAIL
 
-    mock_flow_imap.login.side_effect = LoginError("still wrong")
+    login = mock_flow_imap.login.side_effect
+    mock_flow_imap.login.side_effect = reject_login
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_PASSWORD: "wrong"}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
 
-    mock_flow_imap.login.side_effect = None
+    mock_flow_imap.login.side_effect = login
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_PASSWORD: "new-password"}
     )
@@ -207,20 +214,23 @@ async def test_reconfigure(
     assert result["step_id"] == "reconfigure"
 
     new_settings = {"imap_server": "imap.fastmail.com", "imap_port": 143, "use_ssl": False}
-    mock_flow_imap.login.side_effect = IMAPClientError("down")
+    login = mock_flow_imap.login.side_effect
+    mock_flow_imap.login.side_effect = AioImapException("BYE")
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], new_settings
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
 
-    mock_flow_imap.login.side_effect = None
+    mock_flow_imap.login.side_effect = login
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], new_settings
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     assert mock_config_entry.data == {**ENTRY_DATA, **new_settings}
+    # use_ssl off connects with plain IMAP
+    assert mock_flow_imap.plain_cls.call_args.args == ("imap.fastmail.com", 143)
 
 
 async def test_options_email_settings(

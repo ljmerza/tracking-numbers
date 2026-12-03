@@ -29,9 +29,9 @@ enable_error_code = [
     "truthy-iterable",
 ]
 
-# imapclient and mail-parser ship no type information (no py.typed)
+# aioimaplib and mail-parser ship no type information (no py.typed)
 [[tool.mypy.overrides]]
-module = ["imapclient.*", "mailparser.*"]
+module = ["aioimaplib.*", "mailparser.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
+from mailparser import parse_from_bytes
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -24,6 +25,7 @@ from custom_components.tracking_numbers.parsers.ups import parse_ups
 from .conftest import ENTRY_DATA, SENSOR_ID, UPS_EMAIL, make_email, setup_entry
 
 UPS_NUMBER = "1Z999AA10123456784"
+UNPARSABLE = b"unparsable message"
 STORE_KEY = "tracking_numbers_{}"
 
 
@@ -75,7 +77,7 @@ def imap_messages() -> list[bytes]:
         UPS_EMAIL,
         make_email("Broken <x@broken.example>", "hi", "<p>1Z999AA10123456711</p>"),
         plain_only,
-        None,  # type: ignore[list-item]  # unparsable message
+        UNPARSABLE,
     ]
 
 
@@ -83,7 +85,19 @@ async def test_scan_merges_and_dedupes(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
 ) -> None:
     """Store beats carrier, order-only entries drop once tracked, generic fills in."""
-    with patch("custom_components.tracking_numbers.coordinator.parsers", FAKE_PARSERS):
+
+    def parse(raw: bytes) -> Any:
+        if raw == UNPARSABLE:
+            raise ValueError("can't parse")
+        return parse_from_bytes(raw)
+
+    with (
+        patch("custom_components.tracking_numbers.coordinator.parsers", FAKE_PARSERS),
+        patch(
+            "custom_components.tracking_numbers.coordinator.parse_from_bytes",
+            side_effect=parse,
+        ),
+    ):
         await setup_entry(hass, mock_config_entry)
 
     packages = _packages(hass)
@@ -200,13 +214,13 @@ async def test_update_failure_marks_unavailable(
     before = hass.states.get(SENSOR_ID).state
     assert before != STATE_UNAVAILABLE
 
-    search = mock_imap.search.side_effect
-    mock_imap.search.side_effect = OSError("timed out")
+    search = mock_imap.uid_search.side_effect
+    mock_imap.uid_search.side_effect = TimeoutError
     await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(SENSOR_ID).state == STATE_UNAVAILABLE
 
-    mock_imap.search.side_effect = search
+    mock_imap.uid_search.side_effect = search
     freezer.tick(31 * 60)
     async_fire_time_changed(hass)
     # The scheduled refresh runs as a background task

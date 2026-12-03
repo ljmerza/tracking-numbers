@@ -20,7 +20,7 @@ rules:
   dependency-transparency:
     status: todo
     comment: |
-      imapclient (BSD-3-Clause), mail-parser (Apache-2.0) and beautifulsoup4 (MIT)
+      aioimaplib (GPL-3.0-only), mail-parser (Apache-2.0) and beautifulsoup4 (MIT)
       are OSI licensed and on PyPI. Whether each release is built and published
       from a public CI pipeline and matches a tagged release hasn't been checked
       yet, so this isn't claimed. beautifulsoup4 isn't pinned (>=4.7.1) so it
@@ -105,11 +105,13 @@ rules:
 
   # Platinum
   async-dependency:
-    status: todo
+    status: done
     comment: |
-      imapclient is a synchronous library, so scans run in the executor. Meeting
-      this needs a port to an asyncio IMAP client like aioimaplib, including
-      folder name encoding (modified UTF-7), SEARCH SINCE and BODY.PEEK fetches.
+      IMAP goes through aioimaplib on the event loop, the HTTP clients use aiohttp.
+      mail-parser and beautifulsoup4 only parse bytes and strings already in
+      memory and do no I/O, which the rule's exception covers ("its dependencies
+      do not perform any I/O"). Parsing still runs in the executor since it's CPU
+      bound.
   inject-websession:
     status: done
     comment: The carrier and TrackingMore clients get Home Assistant's shared aiohttp session, IMAP has no HTTP session.
@@ -117,5 +119,5 @@ rules:
     status: todo
     comment: |
       The integration passes mypy --strict (config in pyproject.toml), but
-      imapclient 3.1.0 and mail-parser 3.9.3 don't ship a py.typed marker so
+      aioimaplib 2.0.3 and mail-parser 3.9.3 don't ship a py.typed marker so
       they are only treated as Any. Both libraries need to be typed (PEP 561).

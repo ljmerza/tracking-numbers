@@ -10,8 +10,6 @@ from typing import Any
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
-from imapclient import IMAPClient
-from imapclient.exceptions import LoginError
 from mailparser import parse_from_bytes
 
 from homeassistant.config_entries import ConfigEntry
@@ -25,10 +23,6 @@ from homeassistant.helpers.storage import Store
 from .const import (
     DOMAIN,
     CONF_EMAIL,
-    CONF_PASSWORD,
-    CONF_IMAP_SERVER,
-    CONF_IMAP_PORT,
-    CONF_USE_SSL,
     CONF_EMAIL_FOLDER,
     CONF_DAYS_OLD,
     CONF_SCAN_INTERVAL,
@@ -56,7 +50,6 @@ from .const import (
     STORE_KEY_TRACKINGMORE,
     STORE_KEY_CARRIER_STATUS,
     LEGACY_STORE_KEY_IGNORED,
-    IMAP_CONNECTION_TIMEOUT,
     TRACKINGMORE_COURIER_MAP,
     TRACKINGMORE_CREATE_DELAY,
     TRACKINGMORE_MAX_NEW_PER_CYCLE,
@@ -74,6 +67,7 @@ from .parsers.delivery_date import (
     apply_delivery_dates,
     extract_delivery_dates,
 )
+from .imap import ImapAuthError, async_fetch_messages
 from .trackingmore import TrackingMoreClient
 from .carriers import CarrierClient, build_carrier_clients
 
@@ -134,10 +128,12 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _LOGGER.debug("Loaded stored data: %s packages", len(self.stored_data.get("packages", {})))
 
         try:
-            # Fetch emails and parse tracking numbers
+            # Fetch emails over IMAP (async), then parse them in a worker thread
+            # since mail-parser and the parsers' BeautifulSoup are CPU bound
             _LOGGER.debug("Fetching emails from IMAP server")
+            messages = await self._async_fetch_emails()
             auto_packages = await self.hass.async_add_executor_job(
-                self._fetch_and_parse_emails
+                self._parse_emails, messages
             )
             _LOGGER.debug("Fetched %d packages", len(auto_packages))
 
@@ -159,7 +155,7 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "last_update": datetime.now().isoformat(),
             }
 
-        except LoginError as err:
+        except ImapAuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN,
                 translation_key="invalid_auth",
@@ -173,86 +169,45 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_placeholders={"error": str(err)},
             ) from err
 
-    def _fetch_and_parse_emails(self) -> list[dict[str, Any]]:
-        """Fetch emails and parse tracking numbers (blocking operation)."""
-        # Get configuration
-        imap_server = self.config[CONF_IMAP_SERVER]
-        imap_port = self.config[CONF_IMAP_PORT]
-        use_ssl = self.config.get(CONF_USE_SSL, True)
-        email = self.config[CONF_EMAIL]
-        password = self.config[CONF_PASSWORD]
-        folder = self._setting(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
-        days_old_setting = self._setting(CONF_DAYS_OLD, DEFAULT_DAYS_OLD)
-        days_old = max(1, days_old_setting)
+    async def _async_fetch_emails(self) -> list[bytes]:
+        """Raw messages from the last days_old days of the folder."""
+        folder: str = self._setting(CONF_EMAIL_FOLDER, DEFAULT_FOLDER)
+        days_old = max(1, self._setting(CONF_DAYS_OLD, DEFAULT_DAYS_OLD))
 
         # Date range for email search
-        search_date = date.today() - timedelta(days=days_old)
-        flag: list[Any] = [u'SINCE', search_date]
+        since = date.today() - timedelta(days=days_old)
+        # Errors are re-raised: the coordinator reports them (once) and reauth
+        # handles ImapAuthError. A failed fetch fails the update instead of
+        # returning a partial (or empty) scan, which would drop every package
+        # until the next good scan
+        return await async_fetch_messages(self.config, folder, since)
 
-        _LOGGER.info("Connecting to IMAP server: %s:%s (SSL: %s)", imap_server, imap_port, use_ssl)
-        _LOGGER.info("Email: %s, Folder: %s, Days: %s", email, folder, days_old)
-
-        # Connect to IMAP server
-        server = IMAPClient(imap_server, port=imap_port, use_uid=True, ssl=use_ssl, timeout=IMAP_CONNECTION_TIMEOUT)
-
-        try:
-            _LOGGER.debug("Attempting IMAP login...")
-            server.login(email, password)
-            _LOGGER.info("IMAP login successful")
-
-            _LOGGER.debug("Selecting folder: %s", folder)
-            server.select_folder(folder, readonly=True)
-            _LOGGER.info("Folder selected successfully")
-        except Exception as err:
-            # Re-raised: the coordinator reports it (once) and reauth handles LoginError
-            _LOGGER.debug("IMAP login error: %s", err)
-            try:
-                server.logout()
-            except Exception:  # pylint: disable=broad-except
-                pass
-            raise
-
-        # Fetch emails
+    def _parse_emails(self, messages: list[bytes]) -> list[dict[str, Any]]:
+        """Parse raw emails into tracking numbers (CPU bound, runs in the executor)."""
         emails: list[dict[str, Any]] = []
-        try:
-            _LOGGER.debug("Searching for emails with flag: %s", flag)
-            messages = server.search(flag)
-            _LOGGER.info("Found %d messages matching search criteria", len(messages))
-
-            for uid, message_data in server.fetch(messages, 'RFC822').items():
-                try:
-                    mail = parse_from_bytes(message_data[b'RFC822'])
-
-                    delivered_at = self._extract_email_timestamp(mail)
-
-                    # Prefer HTML body for link parsing, fallback to plain text
-                    body = mail.body
-                    if hasattr(mail, 'text_html') and mail.text_html:
-                        # text_html is a list, join all HTML parts
-                        body = '\n'.join(mail.text_html)
-                    elif hasattr(mail, 'text_plain') and mail.text_plain and not body:
-                        # text_plain is a list, join all plain text parts
-                        body = '\n'.join(mail.text_plain)
-
-                    emails.append({
-                        EMAIL_ATTR_FROM: mail.from_,
-                        EMAIL_ATTR_SUBJECT: mail.subject,
-                        EMAIL_ATTR_BODY: body,
-                        EMAIL_ATTR_DATE: delivered_at,
-                    })
-                except Exception as err:
-                    _LOGGER.warning("Email parse error: %s", err)
-
-        except Exception as err:
-            # Fail the update instead of returning a partial (or empty) scan, which
-            # would drop every package until the next good scan
-            _LOGGER.debug("IMAP fetch error: %s", err)
-            raise
-        finally:
+        for message in messages:
             try:
-                server.logout()
-            except Exception:  # pylint: disable=broad-except
-                pass
+                mail = parse_from_bytes(message)
+
+                delivered_at = self._extract_email_timestamp(mail)
+
+                # Prefer HTML body for link parsing, fallback to plain text
+                body = mail.body
+                if hasattr(mail, 'text_html') and mail.text_html:
+                    # text_html is a list, join all HTML parts
+                    body = '\n'.join(mail.text_html)
+                elif hasattr(mail, 'text_plain') and mail.text_plain and not body:
+                    # text_plain is a list, join all plain text parts
+                    body = '\n'.join(mail.text_plain)
+
+                emails.append({
+                    EMAIL_ATTR_FROM: mail.from_,
+                    EMAIL_ATTR_SUBJECT: mail.subject,
+                    EMAIL_ATTR_BODY: body,
+                    EMAIL_ATTR_DATE: delivered_at,
+                })
+            except Exception as err:
+                _LOGGER.warning("Email parse error: %s", err)
 
         # Parse emails for tracking numbers
         all_tracking_numbers: dict[str, list[Any]] = {}

@@ -94,7 +94,7 @@ async def test_hide_email_package_survives_refresh(
     await hass.services.async_call(DOMAIN, "refresh", {"entity_id": SENSOR_ID}, blocking=True)
     await hass.async_block_till_done()
     assert "1Z999AA10123456784" not in _packages(hass)
-    assert mock_imap.search.call_count == 2
+    assert mock_imap.uid_search.call_count == 2
 
     await hass.services.async_call(
         DOMAIN,
@@ -116,7 +116,7 @@ async def test_refresh_all(
     await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
     await hass.async_block_till_done()
 
-    assert mock_imap.search.call_count == 2
+    assert mock_imap.uid_search.call_count == 2
 
 
 async def test_refresh_without_entries(hass: HomeAssistant) -> None:
@@ -239,4 +239,4 @@ async def test_refresh_empty_entity_id_refreshes_all(
     await hass.services.async_call(DOMAIN, "refresh", {"entity_id": ""}, blocking=True)
     await hass.async_block_till_done()
 
-    assert mock_imap.search.call_count == 2
+    assert mock_imap.uid_search.call_count == 2

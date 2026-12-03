@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from aioimaplib import AUTH, LOGOUT, NONAUTH, SELECTED, Response
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -91,27 +92,83 @@ def imap_messages() -> list[bytes]:
     return [UPS_EMAIL]
 
 
+LOGIN_REJECTED = Response("NO", [b"[AUTHENTICATIONFAILED] Invalid credentials"])
+NO_SUCH_FOLDER = Response("NO", [b"[NONEXISTENT] Unknown Mailbox"])
+
+
+async def reject_login(user: str, password: str) -> Response:
+    """A login the server turns down, the state stays NONAUTH."""
+    return LOGIN_REJECTED
+
+
+async def reject_select(mailbox: str) -> Response:
+    """A SELECT for a folder that doesn't exist."""
+    return NO_SUCH_FOLDER
+
+
 @pytest.fixture
 def mock_imap(imap_messages: list[bytes]) -> Generator[MagicMock]:
-    """Mock the IMAP client used by the coordinator."""
-    with patch(
-        "custom_components.tracking_numbers.coordinator.IMAPClient", autospec=True
-    ) as client_cls:
-        client = client_cls.return_value
-        client.search.side_effect = lambda *_: list(range(1, len(imap_messages) + 1))
-        client.fetch.side_effect = lambda uids, *_: {
-            uid: {b"RFC822": imap_messages[uid - 1]} for uid in uids
-        }
+    """Mock aioimaplib, the coordinator and the config flow both go through imap.py.
+
+    UIDs are 1-based positions in imap_messages. The client also has ssl_cls and
+    plain_cls, the patched IMAP4_SSL and IMAP4 classes.
+    """
+    with (
+        patch(
+            "custom_components.tracking_numbers.imap.IMAP4_SSL", autospec=True
+        ) as ssl_cls,
+        patch("custom_components.tracking_numbers.imap.IMAP4", autospec=True) as plain_cls,
+    ):
+        client = ssl_cls.return_value
+        plain_cls.return_value = client
+        client.ssl_cls = ssl_cls
+        client.plain_cls = plain_cls
+        client.protocol = MagicMock()
+
+        async def wait_hello_from_server() -> None:
+            client.protocol.state = NONAUTH
+
+        async def login(user: str, password: str) -> Response:
+            client.protocol.state = AUTH
+            return Response("OK", [b"LOGIN completed"])
+
+        async def select(mailbox: str) -> Response:
+            client.protocol.state = SELECTED
+            return Response("OK", [b"[READ-WRITE] SELECT completed"])
+
+        async def uid_search(*criteria: str, charset: str | None = "utf-8") -> Response:
+            uids = " ".join(str(uid) for uid in range(1, len(imap_messages) + 1))
+            return Response("OK", [uids.encode(), b"SEARCH completed"])
+
+        async def uid(command: str, message_set: str, parts: str) -> Response:
+            lines: list[bytes | bytearray] = []
+            for uid in message_set.split(","):
+                raw = imap_messages[int(uid) - 1]
+                lines += [
+                    f"{uid} FETCH (UID {uid} BODY[] {{{len(raw)}}}".encode(),
+                    bytearray(raw),
+                    b")",
+                ]
+            lines.append(b"FETCH completed")
+            return Response("OK", lines)
+
+        async def logout() -> Response:
+            client.protocol.state = LOGOUT
+            return Response("OK", [b"LOGOUT completed"])
+
+        client.wait_hello_from_server.side_effect = wait_hello_from_server
+        client.login.side_effect = login
+        client.select.side_effect = select
+        client.uid_search.side_effect = uid_search
+        client.uid.side_effect = uid
+        client.logout.side_effect = logout
         yield client
 
 
 @pytest.fixture
-def mock_flow_imap() -> Generator[MagicMock]:
-    """Mock the IMAP client used by the config flow's connection test."""
-    with patch(
-        "custom_components.tracking_numbers.config_flow.IMAPClient", autospec=True
-    ) as client_cls:
-        yield client_cls.return_value
+def mock_flow_imap(mock_imap: MagicMock) -> MagicMock:
+    """The config flow's connection test uses the same mocked client."""
+    return mock_imap
 
 
 async def setup_entry(hass: Any, entry: MockConfigEntry) -> None:

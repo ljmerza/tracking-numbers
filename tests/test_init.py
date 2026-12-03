@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from imapclient.exceptions import IMAPClientError, LoginError
+from aioimaplib import Abort
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -12,7 +12,14 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.tracking_numbers.const import DOMAIN
 
-from .conftest import EMAIL, ENTRY_DATA, SENSOR_ID, setup_entry
+from .conftest import (
+    EMAIL,
+    ENTRY_DATA,
+    SENSOR_ID,
+    reject_login,
+    reject_select,
+    setup_entry,
+)
 
 
 async def test_setup_and_unload(
@@ -23,9 +30,14 @@ async def test_setup_and_unload(
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert hass.states.get(SENSOR_ID).state == "1"
+    mock_imap.ssl_cls.assert_called_once()
+    assert mock_imap.ssl_cls.call_args.args == ("imap.example.com", 993)
+    mock_imap.plain_cls.assert_not_called()
     mock_imap.login.assert_called_once_with("user@example.com", "hunter2")
-    mock_imap.select_folder.assert_called_once_with("INBOX", readonly=True)
+    mock_imap.select.assert_called_once_with('"INBOX"')
+    mock_imap.uid.assert_called_once_with("fetch", "1", "(BODY.PEEK[])")
     mock_imap.logout.assert_called_once()
+    mock_imap.protocol.transport.close.assert_called_once()
 
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -36,7 +48,7 @@ async def test_setup_auth_failure_starts_reauth(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
 ) -> None:
     """A rejected login fails setup and asks the user for a new password."""
-    mock_imap.login.side_effect = LoginError("bad password")
+    mock_imap.login.side_effect = reject_login
 
     await setup_entry(hass, mock_config_entry)
 
@@ -51,7 +63,7 @@ async def test_setup_logout_failure_after_login_error(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
 ) -> None:
     """A failing logout doesn't hide the login error."""
-    mock_imap.login.side_effect = LoginError("bad password")
+    mock_imap.login.side_effect = reject_login
     mock_imap.logout.side_effect = OSError("socket closed")
 
     await setup_entry(hass, mock_config_entry)
@@ -62,8 +74,8 @@ async def test_setup_logout_failure_after_login_error(
 async def test_setup_retry_when_server_unreachable(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
 ) -> None:
-    """A connection problem retries setup later."""
-    mock_imap.select_folder.side_effect = IMAPClientError("no such folder")
+    """A folder that doesn't exist retries setup later."""
+    mock_imap.select.side_effect = reject_select
 
     await setup_entry(hass, mock_config_entry)
 
@@ -74,8 +86,8 @@ async def test_setup_retry_when_fetch_fails(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
 ) -> None:
     """A failed fetch fails the update instead of returning an empty scan."""
-    mock_imap.fetch.side_effect = OSError("connection reset")
-    mock_imap.logout.side_effect = OSError("socket closed")
+    mock_imap.uid.side_effect = OSError("connection reset")
+    mock_imap.logout.side_effect = Abort("command LOGOUT illegal in state STARTED")
 
     await setup_entry(hass, mock_config_entry)
 
@@ -158,7 +170,7 @@ async def test_migrate_legacy_entry(
         "status_provider": "none",
     }
     assert entry.runtime_data.update_interval.total_seconds() == 60 * 60
-    mock_imap.select_folder.assert_called_once_with("Shipping", readonly=True)
+    mock_imap.select.assert_called_once_with('"Shipping"')
     # Same sensor and unique_id as before the migration
     assert hass.states.get(SENSOR_ID).state == "1"
     entity = er.async_get(hass).async_get(SENSOR_ID)
@@ -199,4 +211,5 @@ async def test_reconfigure_reloads_once(
     assert result["reason"] == "reconfigure_successful"
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert mock_config_entry.runtime_data.config["imap_server"] == "imap.fastmail.com"
-    assert mock_imap.login.call_count == 2
+    # Setup, the flow's connection test and one reload
+    assert mock_imap.login.call_count == 3
