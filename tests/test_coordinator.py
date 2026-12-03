@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from aioimaplib import Response
 from freezegun.api import FrozenDateTimeFactory
 from mailparser import parse_from_bytes
 import pytest
@@ -13,6 +14,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -226,6 +228,47 @@ async def test_update_failure_marks_unavailable(
     # The scheduled refresh runs as a background task
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(SENSOR_ID).state == before
+
+
+@pytest.mark.parametrize(
+    ("status", "reauth"),
+    [
+        (b"[UNAVAILABLE] Temporary System Problem", False),
+        (b"[AUTHENTICATIONFAILED] Invalid credentials", True),
+    ],
+)
+async def test_scheduled_login_failure(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_imap: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    status: bytes,
+    reauth: bool,
+) -> None:
+    """A server that's down keeps polling, only a refused password asks for reauth."""
+    await setup_entry(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+
+    async def login(user: str, password: str) -> Response:
+        return Response("NO", [status])
+
+    mock_imap.login.side_effect = login
+    freezer.tick(31 * 60)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert not coordinator.last_update_success
+    assert hass.states.get(SENSOR_ID).state == STATE_UNAVAILABLE
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == (
+        [SOURCE_REAUTH] if reauth else []
+    )
+    # Polling stops for reauth and carries on otherwise
+    logins = mock_imap.login.call_count
+    freezer.tick(31 * 60)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert mock_imap.login.call_count == logins + (0 if reauth else 1)
 
 
 async def test_bad_timezone_still_parses(

@@ -142,8 +142,12 @@ def mock_imap(imap_messages: list[bytes]) -> Generator[MagicMock]:
 
         async def uid(command: str, message_set: str, parts: str) -> Response:
             lines: list[bytes | bytearray] = []
-            for uid in message_set.split(","):
-                raw = imap_messages[int(uid) - 1]
+            uids = []
+            for part in message_set.split(","):
+                first, _, last = part.partition(":")
+                uids += range(int(first), int(last or first) + 1)
+            for uid in uids:
+                raw = imap_messages[uid - 1]
                 lines += [
                     f"{uid} FETCH (UID {uid} BODY[] {{{len(raw)}}}".encode(),
                     bytearray(raw),

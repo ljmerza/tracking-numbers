@@ -8,7 +8,16 @@ from datetime import date
 import logging
 from typing import Any
 
-from aioimaplib import AUTH, IMAP4, IMAP4_SSL, NONAUTH, SELECTED, AioImapException
+from aioimaplib import (
+    AUTH,
+    IMAP4,
+    IMAP4_SSL,
+    NONAUTH,
+    SELECTED,
+    AioImapException,
+    CommandTimeout,
+    Response,
+)
 
 from homeassistant.util.ssl import client_context
 
@@ -29,6 +38,21 @@ _MONTHS = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 )
+
+# Login response codes that mean the credentials themselves were refused: the
+# RFC 5530 ones, plus [ALERT] which Gmail uses for "Application-specific password
+# required" and blocked sign-ins. Anything else, like [UNAVAILABLE] or [LIMIT],
+# is the server having a bad moment and shouldn't send the user to reauth.
+_AUTH_CODES = (
+    b"[AUTHENTICATIONFAILED]",
+    b"[AUTHORIZATIONFAILED]",
+    b"[EXPIRED]",
+    b"[ALERT]",
+)
+
+# UIDs per FETCH. aioimaplib re-scans the whole response after every line, so
+# one big FETCH gets slower with the square of the message count
+FETCH_BATCH_SIZE = 100
 
 
 class ImapAuthError(Exception):
@@ -59,8 +83,13 @@ def encode_folder(folder: str) -> str:
             pending.append(char)
     flush()
 
-    name = "".join(encoded).replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{name}"'
+    return quote("".join(encoded))
+
+
+def quote(value: str) -> str:
+    """An IMAP quoted string (RFC 3501 4.3)."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def search_date(day: date) -> str:
@@ -96,9 +125,12 @@ async def async_connect(
             await client.wait_hello_from_server()
             if client.protocol.state == NONAUTH:
                 _LOGGER.debug("Attempting IMAP login...")
-                await client.login(data[CONF_EMAIL], data[CONF_PASSWORD])
-            if client.protocol.state not in (AUTH, SELECTED):
-                raise ImapAuthError(f"{host} rejected the login for {data[CONF_EMAIL]}")
+                # aioimaplib only quotes the password, imapclient quoted both
+                response = await client.login(
+                    quote(data[CONF_EMAIL]), data[CONF_PASSWORD]
+                )
+                if response.result != "OK" or client.protocol.state != AUTH:
+                    raise _login_error(host, data[CONF_EMAIL], response)
             _LOGGER.info("IMAP login successful")
 
             # SELECT, not EXAMINE (aioimaplib only tracks the selected state for
@@ -109,7 +141,7 @@ async def async_connect(
             if response.result != "OK":
                 raise ImapError(f"Can't open folder {folder}: {_text(response.lines)}")
             _LOGGER.info("Folder selected successfully")
-        except TimeoutError as err:
+        except (TimeoutError, CommandTimeout) as err:
             raise ImapError(f"Timed out talking to {host}:{port}") from err
         except (AioImapException, OSError) as err:
             raise ImapError(f"{host}:{port}: {err}") from err
@@ -117,6 +149,18 @@ async def async_connect(
         yield client
     finally:
         await _async_logout(client)
+
+
+def _login_error(host: str, user: str, response: Response) -> Exception:
+    """ImapAuthError when the credentials were refused, ImapError otherwise."""
+    text = _text(response.lines)
+    status = bytes(response.lines[-1]) if response.lines else b""
+    # A NO without a response code is how most servers say wrong password
+    if response.result == "NO" and (
+        status.upper().startswith(_AUTH_CODES) or not status.startswith(b"[")
+    ):
+        return ImapAuthError(f"{host} rejected the login for {user}: {text}")
+    return ImapError(f"{host} refused the login ({response.result}): {text}")
 
 
 async def _async_logout(client: IMAP4) -> None:
@@ -141,21 +185,42 @@ async def async_fetch_messages(
         try:
             uids = await _async_search(client, since)
             _LOGGER.info("Found %d messages matching search criteria", len(uids))
-            if not uids:
-                return []
-            response = await client.uid("fetch", ",".join(uids), "(BODY.PEEK[])")
-        except TimeoutError as err:
+            messages: list[bytes] = []
+            for start in range(0, len(uids), FETCH_BATCH_SIZE):
+                batch = uids[start : start + FETCH_BATCH_SIZE]
+                response = await client.uid(
+                    "fetch", message_set(batch), "(BODY.PEEK[])"
+                )
+                if response.result != "OK":
+                    raise ImapError(f"FETCH failed: {_text(response.lines)}")
+                # Message bodies come back as the literals, the other lines are
+                # the FETCH envelopes and status
+                messages += [
+                    bytes(line) for line in response.lines if isinstance(line, bytearray)
+                ]
+        except (TimeoutError, CommandTimeout) as err:
+            # str(CommandTimeout) is the whole command, UID list included
             raise ImapError("Timed out fetching email") from err
         except (AioImapException, OSError) as err:
             raise ImapError(str(err)) from err
-        if response.result != "OK":
-            raise ImapError(f"FETCH failed: {_text(response.lines)}")
-        # Message bodies come back as the literals, the other lines are the
-        # FETCH envelopes and status
-        return [bytes(line) for line in response.lines if isinstance(line, bytearray)]
+        return messages
 
 
-async def _async_search(client: IMAP4, since: date) -> list[str]:
+def message_set(uids: list[int]) -> str:
+    """A UID set with runs collapsed, e.g. [1, 2, 3, 7] is 1:3,7."""
+    ranges: list[str] = []
+    start = prev = uids[0]
+    for uid in [*uids[1:], None]:
+        if uid is not None and uid == prev + 1:
+            prev = uid
+            continue
+        ranges.append(str(start) if start == prev else f"{start}:{prev}")
+        if uid is not None:
+            start = prev = uid
+    return ",".join(ranges)
+
+
+async def _async_search(client: IMAP4, since: date) -> list[int]:
     """UIDs of the messages since the given day."""
     criteria = f"SINCE {search_date(since)}"
     _LOGGER.debug("Searching for emails with flag: %s", criteria)
@@ -165,12 +230,9 @@ async def _async_search(client: IMAP4, since: date) -> list[str]:
         raise ImapError(f"SEARCH failed: {_text(response.lines)}")
     lines: list[bytes] = response.lines
     # The last line is the status text, the ones before list the UIDs
-    return [
-        token.decode()
-        for line in lines[:-1]
-        for token in line.split()
-        if token.isdigit()
-    ]
+    return sorted(
+        {int(token) for line in lines[:-1] for token in line.split() if token.isdigit()}
+    )
 
 
 def _text(lines: list[bytes]) -> str:

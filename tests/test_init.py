@@ -33,7 +33,7 @@ async def test_setup_and_unload(
     mock_imap.ssl_cls.assert_called_once()
     assert mock_imap.ssl_cls.call_args.args == ("imap.example.com", 993)
     mock_imap.plain_cls.assert_not_called()
-    mock_imap.login.assert_called_once_with("user@example.com", "hunter2")
+    mock_imap.login.assert_called_once_with('"user@example.com"', "hunter2")
     mock_imap.select.assert_called_once_with('"INBOX"')
     mock_imap.uid.assert_called_once_with("fetch", "1", "(BODY.PEEK[])")
     mock_imap.logout.assert_called_once()

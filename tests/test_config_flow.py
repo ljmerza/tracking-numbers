@@ -81,7 +81,7 @@ async def test_user_flow(hass: HomeAssistant, mock_flow_imap: MagicMock) -> None
         "max_packages": 50,
         "trackingmore_api_key": "tm-key",
     }
-    mock_flow_imap.login.assert_called_once_with("New.User@Example.com", "secret")
+    mock_flow_imap.login.assert_called_once_with('"New.User@Example.com"', "secret")
     mock_flow_imap.select.assert_called_once_with('"Shipping"')
     mock_flow_imap.logout.assert_called_once()
     # Only logs in, no search or fetch
@@ -201,7 +201,7 @@ async def test_reauth(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert mock_config_entry.data[CONF_PASSWORD] == "new-password"
-    mock_flow_imap.login.assert_called_with(EMAIL, "new-password")
+    mock_flow_imap.login.assert_called_with(f'"{EMAIL}"', "new-password")
 
 
 async def test_reconfigure(
