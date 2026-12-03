@@ -168,7 +168,7 @@ async def test_second_scan_keeps_history(
 async def test_max_packages_from_setup_data(
     hass: HomeAssistant, mock_imap: MagicMock, imap_messages: list[bytes]
 ) -> None:
-    """Settings older versions saved in entry data still apply, the scan interval doesn't."""
+    """Settings older versions saved in entry data still apply, scan interval too."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="user@example.com",
@@ -184,8 +184,8 @@ async def test_max_packages_from_setup_data(
     )
     await setup_entry(hass, entry)
 
-    assert entry.runtime_data.update_interval.total_seconds() == 30 * 60
-    assert entry.options == {"max_packages": 1}
+    assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
+    assert entry.options == {"max_packages": 1, "scan_interval": 15}
     assert list(_packages(hass)) == ["1Z999AA10123456722"]
 
 

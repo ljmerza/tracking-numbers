@@ -31,6 +31,7 @@ from .const import (
     CONF_USE_SSL,
     CONF_EMAIL_FOLDER,
     CONF_DAYS_OLD,
+    CONF_SCAN_INTERVAL,
     CONF_MAX_PACKAGES,
     CONF_TRACKINGMORE_API_KEY,
     CONF_STATUS_PROVIDER,
@@ -107,14 +108,16 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # options change reloads the entry, recreating the coordinator).
         self._carrier_clients: dict[str, CarrierClient] | None = None
 
-        # Fixed on purpose: shipping emails don't need faster polling and every
-        # scan is a full IMAP login. tracking_numbers.refresh scans on demand.
+        # Get scan interval from options
+        scan_interval_minutes = self._setting(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        update_interval = timedelta(minutes=scan_interval_minutes)
+
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=f"{DOMAIN}_{self.config[CONF_EMAIL]}",
-            update_interval=timedelta(minutes=DEFAULT_SCAN_INTERVAL),
+            update_interval=update_interval,
         )
 
     def _setting(self, key: str, default: Any) -> Any:

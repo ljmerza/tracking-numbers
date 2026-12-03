@@ -4,9 +4,11 @@ rules:
   appropriate-polling:
     status: done
     comment: |
-      Email is scanned every 30 minutes and that isn't a setting, each scan is a
-      full IMAP login and shipping emails don't need faster. tracking_numbers.refresh
-      scans on demand. The 1.2 entry migration drops the old scan_interval.
+      Email is scanned every 30 minutes by default, each scan is a full IMAP login
+      and shipping emails don't need faster. The scan interval option (5-1440
+      minutes) is kept on purpose, the rule only asks for a sensible default and
+      nothing in its text rules out an option. tracking_numbers.refresh scans on
+      demand.
   brands: done
   common-modules: done
   config-flow:

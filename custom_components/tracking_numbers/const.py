@@ -17,7 +17,6 @@ CONF_EMAIL_FOLDER = 'folder'
 CONF_SSL = 'ssl'
 CONF_USE_SSL = 'use_ssl'  # New name for consistency
 CONF_DAYS_OLD = 'days_old'
-# No longer set by the flows; async_migrate_entry drops it from older entries
 CONF_SCAN_INTERVAL = 'scan_interval'
 CONF_MAX_PACKAGES = 'max_packages'
 # Optional TrackingMore API key; when empty, live status lookups are disabled.
@@ -47,7 +46,7 @@ DEFAULT_IMAP_PORT = 993
 DEFAULT_USE_SSL = True
 DEFAULT_FOLDER = 'INBOX'
 DEFAULT_DAYS_OLD = 30
-DEFAULT_SCAN_INTERVAL = 30  # minutes between email scans, fixed
+DEFAULT_SCAN_INTERVAL = 30  # minutes
 DEFAULT_MAX_PACKAGES = 100
 
 # Seconds to wait for an IMAP server to respond on connect/login probes.

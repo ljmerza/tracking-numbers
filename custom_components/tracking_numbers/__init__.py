@@ -8,7 +8,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .config_flow import CONNECTION_KEYS
-from .const import CONF_SCAN_INTERVAL, DOMAIN
+from .const import DOMAIN
 from .coordinator import TrackingNumbersConfigEntry, TrackingNumbersCoordinator
 from .services import async_setup_services
 
@@ -33,15 +33,14 @@ async def async_migrate_entry(
         return False
 
     if entry.minor_version < 2:
-        # Before 1.2 the setup form saved everything to data and scan_interval set
-        # the polling interval. Keep the login in data, move the scan settings to
-        # options (anything already set in options wins) and drop scan_interval.
+        # Before 1.2 the setup form saved everything to data. Keep the login in
+        # data and move the scan settings to options (anything already set in
+        # options wins).
         data = {key: value for key, value in entry.data.items() if key in CONNECTION_KEYS}
         options = {
             key: value for key, value in entry.data.items() if key not in CONNECTION_KEYS
         }
         options.update(entry.options)
-        options.pop(CONF_SCAN_INTERVAL, None)
         hass.config_entries.async_update_entry(
             entry, data=data, options=options, minor_version=2
         )

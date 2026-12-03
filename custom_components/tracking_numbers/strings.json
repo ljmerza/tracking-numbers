@@ -12,6 +12,7 @@
           "use_ssl": "Use SSL",
           "days_old": "Days to scan (default 30)",
           "folder": "Email folder to monitor",
+          "scan_interval": "Scan interval (minutes)",
           "max_packages": "Maximum packages to store",
           "trackingmore_api_key": "TrackingMore API key (optional, for live delivery status)"
         },
@@ -23,6 +24,7 @@
           "use_ssl": "Connect with SSL/TLS. Leave this on unless your server only offers plain IMAP.",
           "days_old": "How many days back to look for shipping emails on each scan.",
           "folder": "The mail folder to scan, e.g. INBOX.",
+          "scan_interval": "Minutes between email scans (5-1440). Each scan logs in to the mail server.",
           "max_packages": "The most packages to keep on the sensor (10-500).",
           "trackingmore_api_key": "Optional. Turns on live delivery status through TrackingMore."
         }
@@ -79,11 +81,13 @@
         "data": {
           "days_old": "Days to scan (how far back to check emails)",
           "folder": "Email folder to monitor",
+          "scan_interval": "Scan interval (minutes)",
           "max_packages": "Maximum packages to store"
         },
         "data_description": {
           "days_old": "How many days back to look for shipping emails on each scan.",
           "folder": "The mail folder to scan, e.g. INBOX.",
+          "scan_interval": "Minutes between email scans (5-1440). Each scan logs in to the mail server.",
           "max_packages": "The most packages to keep on the sensor (10-500)."
         }
       },

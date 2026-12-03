@@ -128,7 +128,7 @@ async def test_remove_entry_clears_its_issues(
 async def test_migrate_legacy_entry(
     hass: HomeAssistant, mock_imap: MagicMock
 ) -> None:
-    """An entry from before 1.2 keeps its settings, only scan_interval goes away."""
+    """An entry from before 1.2 keeps its settings, they move to options."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=EMAIL,
@@ -152,11 +152,12 @@ async def test_migrate_legacy_entry(
     assert entry.options == {
         "folder": "Shipping",
         "days_old": 7,
+        "scan_interval": 60,
         "max_packages": 50,
         "trackingmore_api_key": "",
         "status_provider": "none",
     }
-    assert entry.runtime_data.update_interval.total_seconds() == 30 * 60
+    assert entry.runtime_data.update_interval.total_seconds() == 60 * 60
     mock_imap.select_folder.assert_called_once_with("Shipping", readonly=True)
     # Same sensor and unique_id as before the migration
     assert hass.states.get(SENSOR_ID).state == "1"
