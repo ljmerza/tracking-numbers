@@ -161,6 +161,12 @@
     },
     "no_loaded_entries": {
       "message": "No Tracking Numbers email account is loaded."
+    },
+    "refresh_failed": {
+      "message": "Couldn't scan {email}: {error}"
+    },
+    "refresh_auth_failed": {
+      "message": "The email server rejected the login for {email}, re-enter the password to scan it again."
     }
   },
   "issues": {

@@ -7,10 +7,15 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from .const import (
+    CONF_EMAIL,
     DOMAIN,
     SERVICE_ADD_MANUAL_TRACKING_NUMBER,
     SERVICE_REFRESH,
@@ -128,8 +133,28 @@ async def _async_refresh(hass: HomeAssistant, call: ServiceCall) -> None:
                 translation_key="no_loaded_entries",
             )
 
+    # Not async_request_refresh: that's debounced and swallows a failed scan
+    failed: list[TrackingNumbersCoordinator] = []
     for coordinator in coordinators:
-        await coordinator.async_request_refresh()
+        await coordinator.async_refresh()
+        if not coordinator.last_update_success:
+            failed.append(coordinator)
+
+    if failed:
+        coordinator = failed[0]
+        err = coordinator.last_exception
+        email = coordinator.config[CONF_EMAIL]
+        if isinstance(err, ConfigEntryAuthFailed):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="refresh_auth_failed",
+                translation_placeholders={"email": email},
+            ) from err
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="refresh_failed",
+            translation_placeholders={"email": email, "error": str(err)},
+        ) from err
     _LOGGER.info("Forced refresh for tracking numbers")
 
 

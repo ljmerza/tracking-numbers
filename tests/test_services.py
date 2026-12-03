@@ -8,13 +8,13 @@ import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.tracking_numbers.const import DOMAIN
 
-from .conftest import ENTRY_DATA, ENTRY_OPTIONS, SENSOR_ID, setup_entry
+from .conftest import ENTRY_DATA, ENTRY_OPTIONS, SENSOR_ID, reject_login, setup_entry
 
 
 def _packages(hass: HomeAssistant, entity_id: str = SENSOR_ID) -> dict[str, dict]:
@@ -117,6 +117,52 @@ async def test_refresh_all(
     await hass.async_block_till_done()
 
     assert mock_imap.uid_search.call_count == 2
+
+
+async def test_refresh_scans_every_call(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
+) -> None:
+    """Back to back refreshes each scan, nothing is debounced away."""
+    await setup_entry(hass, mock_config_entry)
+
+    await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
+    await hass.services.async_call(DOMAIN, "refresh", {"entity_id": SENSOR_ID}, blocking=True)
+
+    assert mock_imap.uid_search.call_count == 3
+
+
+async def test_refresh_raises_when_the_scan_fails(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
+) -> None:
+    """A scan that fails makes the action fail instead of reporting success."""
+    await setup_entry(hass, mock_config_entry)
+    mock_imap.uid.side_effect = OSError("connection reset")
+
+    for data in ({}, {"entity_id": SENSOR_ID}):
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(DOMAIN, "refresh", data, blocking=True)
+        assert not isinstance(err.value, ServiceValidationError)
+        assert err.value.translation_key == "refresh_failed"
+        assert err.value.translation_placeholders["email"] == "user@example.com"
+        assert "connection reset" in err.value.translation_placeholders["error"]
+
+
+async def test_refresh_raises_when_the_login_is_rejected(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_imap: MagicMock
+) -> None:
+    """A rejected password says so and starts reauth."""
+    await setup_entry(hass, mock_config_entry)
+    mock_imap.login.side_effect = reject_login
+
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
+    assert err.value.translation_key == "refresh_auth_failed"
+    assert err.value.translation_placeholders == {"email": "user@example.com"}
+    await hass.async_block_till_done()
+    assert any(
+        flow["context"]["source"] == "reauth"
+        for flow in hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    )
 
 
 async def test_refresh_without_entries(hass: HomeAssistant) -> None:
