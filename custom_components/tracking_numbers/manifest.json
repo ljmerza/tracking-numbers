@@ -13,7 +13,7 @@
     "requirements": [
         "aioimaplib>=2.0.1",
         "beautifulsoup4>=4.7.1",
-        "mail-parser==3.9.3"
+        "mail-parser==4.13.0"
     ],
     "version": "4.18.2"
 }

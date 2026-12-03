@@ -188,6 +188,25 @@ async def test_second_scan_keeps_history(
     assert packages["1Z999AA10123456799"]["first_seen"] == "2026-11-02T10:00:00"
 
 
+@pytest.mark.parametrize("sender", [b"", b"From: undisclosed-recipients:;\r\n"])
+async def test_email_without_from_address(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_imap: MagicMock,
+    imap_messages: list[bytes],
+    sender: bytes,
+) -> None:
+    """An email with no From address only goes to the generic parser, the scan still works."""
+    imap_messages[:] = [
+        sender + b"Subject: your package\r\n\r\nTracking 1Z999AA10123456799\r\n",
+        UPS_EMAIL,
+    ]
+
+    await setup_entry(hass, mock_config_entry)
+
+    assert set(_packages(hass)) == {UPS_NUMBER, "1Z999AA10123456799"}
+
+
 async def test_max_packages_from_setup_data(
     hass: HomeAssistant, mock_imap: MagicMock, imap_messages: list[bytes]
 ) -> None:

@@ -232,7 +232,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             email_dates: dict[str, str] | None = None
 
             if isinstance(email_from, (list, tuple)):
-                email_from = ''.join(list(email_from[0]))
+                # mail-parser 4 gives [] for a missing From or one with no address
+                email_from = ''.join(email_from[0]) if email_from else ''
 
             # Run matching parsers; generic (last) only scans emails nothing else found anything in
             found_specific = False
