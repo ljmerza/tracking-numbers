@@ -171,6 +171,32 @@ Email is scanned every 30 minutes unless you change `scan_interval` under **Conf
 
 If you want your own schedule turn off **Enable polling for updates** in the entry's system options and call the action from an automation.
 
+## Actions
+
+`tracking_numbers.add_manual_tracking_number` adds a tracking number by hand. Calling it again with the same number updates it and keeps anything you leave out.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `entity_id` | Yes | The Tracking Numbers sensor to add it to |
+| `tracking_number` | Yes | The tracking number |
+| `link` | No | Tracking URL the card opens, defaults to the carrier's tracking page (a Google search for a carrier it doesn't know) |
+| `carrier` | No | Carrier name like UPS or USPS, defaults to Custom |
+| `origin` | No | Retailer or sender shown on the card, defaults to Manual Entry |
+| `status` | No | Status text to show |
+
+`tracking_numbers.remove_tracking_number` deletes a tracking number you added by hand. If it was parsed from email it gets hidden instead so later scans skip it, adding it back by hand unhides it.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `entity_id` | Yes | The Tracking Numbers sensor it shows up on |
+| `tracking_number` | Yes | The tracking number to remove or hide |
+
+`tracking_numbers.refresh` scans email right away. If the scan fails the action fails with the error, and a rejected password also starts reauthentication.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `entity_id` | No | Only scan this sensor's account, every account is scanned when it's left out |
+
 ## What You Get
 
 Each email account gets one device with one sensor, `sensor.<email>_tracking_numbers`. The state is how many packages were found and the `packages` attribute has the list the card reads from. Each package has a `tracking_number`, `link`, `carrier` and `origin` plus the status and delivery date attributes above when they're available. `summary` groups the counts by retailer and `last_update` is when the last scan finished.
