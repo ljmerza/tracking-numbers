@@ -54,6 +54,8 @@ from .const import (
 from .imap import ImapAuthError, async_connect
 
 if TYPE_CHECKING:
+    from .coordinator import TrackingNumbersConfigEntry
+
     # Home Assistant 2026.10+ aliases voluptuous to probatio at runtime; type
     # against probatio there, but keep importing voluptuous so older cores work.
     import probatio as vol
@@ -250,7 +252,7 @@ class TrackingNumbersConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
+        config_entry: TrackingNumbersConfigEntry,
     ) -> TrackingNumbersOptionsFlowHandler:
         """Get the options flow for this handler."""
         return TrackingNumbersOptionsFlowHandler()

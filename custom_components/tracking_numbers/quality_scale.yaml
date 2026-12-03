@@ -20,11 +20,21 @@ rules:
   dependency-transparency:
     status: todo
     comment: |
-      aioimaplib (GPL-3.0-only), mail-parser (Apache-2.0) and beautifulsoup4 (MIT)
-      are OSI licensed and on PyPI. Whether each release is built and published
-      from a public CI pipeline and matches a tagged release hasn't been checked
-      yet, so this isn't claimed. beautifulsoup4 isn't pinned (>=4.7.1) so it
-      doesn't fight the version Home Assistant's own scrape integration pins.
+      Checked 2026-12-03 on pypi.org (JSON and integrity APIs) and GitHub. All
+      three are OSI licensed and on PyPI but none is published from a public CI
+      pipeline, and no file has a PyPI provenance attestation.
+      - aioimaplib 2.0.3 (GPL-3.0-only) matches tag 2.0.3 in iroco-co/aioimaplib.
+        Its only workflow (tests.yaml) runs tests, the upload is done by hand.
+        Core's imap integration has this rule as todo for the same reason.
+      - mail-parser 3.9.3 (Apache-2.0) matches tag v3.9.3 in SpamScope/mail-parser,
+        but Travis only ran tests and pushed Docker images back then, PyPI was
+        uploaded by hand. 4.13.0 is published by the repo's GitHub Actions on tag
+        4.13.0 (token upload, no attestation) and would pass, but it isn't a drop
+        in swap (raw UTF-8 From headers come back empty, dates become tz-aware,
+        bodies aren't stripped) so it stays on 3.9.3 for now.
+      - beautifulsoup4 4.15.0 (MIT) is left unpinned (>=4.7.1) so it doesn't fight
+        the version core pins. Its source is on Launchpad, not GitHub, and PyPI
+        lists no repository or CI for it, so there's no public pipeline to point to.
   docs-actions: done
   docs-conditions:
     status: exempt
@@ -116,8 +126,10 @@ rules:
     status: done
     comment: The carrier and TrackingMore clients get Home Assistant's shared aiohttp session, IMAP has no HTTP session.
   strict-typing:
-    status: todo
+    status: done
     comment: |
-      The integration passes mypy --strict (config in pyproject.toml), but
-      aioimaplib 2.0.3 and mail-parser 3.9.3 don't ship a py.typed marker so
-      they are only treated as Any. Both libraries need to be typed (PEP 561).
+      mypy --strict is clean (config in pyproject.toml) and the typed
+      TrackingNumbersConfigEntry is used everywhere. aioimaplib and mail-parser
+      don't ship py.typed so mypy treats them as Any (beautifulsoup4 does). The
+      rule only recommends a typed library, and core's .strict-typing lists its
+      own imap integration, which uses the same untyped aioimaplib.
