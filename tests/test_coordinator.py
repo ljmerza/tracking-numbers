@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 from aioimaplib import Response
 from freezegun.api import FrozenDateTimeFactory
 from mailparser import parse_from_bytes
@@ -13,13 +15,18 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.tracking_numbers.const import DOMAIN
+from custom_components.tracking_numbers.const import (
+    DOMAIN,
+    TRACKINGMORE_BASE_URL,
+    UPS_TOKEN_URL,
+)
 from custom_components.tracking_numbers.coordinator import TrackingNumbersCoordinator
 from custom_components.tracking_numbers.parsers.generic import parse_generic
 from custom_components.tracking_numbers.parsers.ups import parse_ups
@@ -610,3 +617,52 @@ async def test_trackingmore_without_key_or_trackable(
             [{"tracking_number": "X", "carrier_code": "amazon"}]
         ) == [{"tracking_number": "X", "carrier_code": "amazon"}]
     cls.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("options", "url", "name"),
+    [
+        (
+            {"status_provider": "carriers", "ups_client_id": "a", "ups_client_secret": "b"},
+            UPS_TOKEN_URL,
+            "UPS",
+        ),
+        (
+            {"status_provider": "trackingmore", "trackingmore_api_key": "tm"},
+            f"{TRACKINGMORE_BASE_URL}/trackings/create",
+            "TrackingMore",
+        ),
+    ],
+)
+async def test_status_api_outage_logged_once_across_scans(
+    hass: HomeAssistant,
+    mock_imap: MagicMock,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+    options: dict[str, str],
+    url: str,
+    name: str,
+) -> None:
+    """A status API that stays down is logged once, not on every scan."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com",
+        data=dict(ENTRY_DATA),
+        options=options,
+    )
+    aioclient_mock.post(url, exc=aiohttp.ClientError("down"))
+    caplog.set_level(logging.INFO)
+
+    with patch("custom_components.tracking_numbers.coordinator.TRACKINGMORE_CREATE_DELAY", 0):
+        await setup_entry(hass, entry)
+        await entry.runtime_data.async_refresh()
+        await entry.runtime_data.async_refresh()
+
+    assert len(aioclient_mock.mock_calls) >= 3
+    logs = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.endswith((".carriers", ".trackingmore"))
+    ]
+    target = url.removeprefix(TRACKINGMORE_BASE_URL)
+    assert logs == [f"{name} is unavailable: POST {target} failed: ClientError('down')"]

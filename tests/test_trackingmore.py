@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 
 import aiohttp
@@ -42,6 +43,7 @@ async def client(
         ({"meta": {"code": 4016, "message": "Tracking No. already exists."}}, {}),
         ({"meta": {"code": 4101, "message": "Tracking No. already exists"}}, {}),
         ({"meta": {"code": 401, "message": "Unauthorized"}}, None),
+        ({"meta": {"code": 4190, "message": "Invalid tracking number"}}, None),
         ([], None),
     ],
 )
@@ -97,3 +99,52 @@ async def test_get_batches_and_shapes(
         "B": {"delivery_status": "pickup", "status": "Out for Pickup", "estimated_delivery": None},
         "C": {"delivery_status": "pending", "status": "Pending", "estimated_delivery": None},
     }
+
+
+async def test_outage_logged_once(
+    client: TrackingMoreClient,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An outage or a rejected key logs once at info, the recovery once more."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMockResponse,
+    )
+
+    answers = iter(
+        [
+            aiohttp.ClientError("down"),
+            asyncio.TimeoutError(),
+            (502, {"meta": {"code": 502}}),
+            (401, {"meta": {"code": 401, "message": "Unauthorized"}}),
+            (200, {"meta": {"code": 401, "message": "Unauthorized"}}),
+            (200, {"meta": {"code": 200}, "data": []}),
+            (200, {"meta": {"code": 200}, "data": []}),
+        ]
+    )
+
+    async def respond(method: str, url: object, data: object) -> object:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
+        return AiohttpClientMockResponse("get", url, status=status, json=body)
+
+    aioclient_mock.get(GET_URL, side_effect=respond)
+    caplog.set_level(logging.DEBUG)
+
+    for _ in range(5):
+        assert await client.get(["1Z"]) == {}
+    assert caplog.text.count("TrackingMore is still unavailable") == 4
+    await client.get(["1Z"])
+    await client.get(["1Z"])
+
+    logs = [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name.endswith(".trackingmore") and record.levelno >= logging.INFO
+    ]
+    assert logs == [
+        ("INFO", "TrackingMore is unavailable: GET /trackings/get failed: ClientError('down')"),
+        ("INFO", "TrackingMore is available again"),
+    ]

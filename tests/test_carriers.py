@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 
 import aiohttp
@@ -260,3 +261,95 @@ async def test_oauth_base_needs_fetch_token(session: aiohttp.ClientSession) -> N
 
     with pytest.raises(NotImplementedError):
         await _OAuthCarrierClient(session, "id", "secret")._fetch_token()
+
+
+def _availability_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """The carriers logger's (level, message) pairs from INFO up."""
+    return [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name.endswith(".carriers") and record.levelno >= logging.INFO
+    ]
+
+
+async def test_outage_logged_once(
+    session: aiohttp.ClientSession,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An unreachable carrier logs once at info, then once when it answers again."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMockResponse,
+    )
+
+    answers = iter([aiohttp.ClientError("down"), asyncio.TimeoutError(), 503, 200, 200])
+
+    async def track(method: str, url: object, data: object) -> object:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        if answer >= 500:
+            return AiohttpClientMockResponse("get", url, status=answer, text="unavailable")
+        return AiohttpClientMockResponse("get", url, status=answer, json={"shipments": []})
+
+    aioclient_mock.get(DHL_TRACK_URL, side_effect=track)
+    client = DhlClient(session, "key")
+    caplog.set_level(logging.DEBUG)
+
+    for _ in range(3):
+        assert await client.track("X") is None
+    assert _availability_logs(caplog) == [
+        ("INFO", f"DHL is unavailable: GET {DHL_TRACK_URL} failed: ClientError('down')"),
+    ]
+    assert caplog.text.count("DHL is still unavailable") == 2
+
+    await client.track("X")
+    await client.track("X")
+    assert _availability_logs(caplog)[1:] == [("INFO", "DHL is available again")]
+
+
+async def test_rejected_credentials_logged_once(
+    session: aiohttp.ClientSession,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Rejected credentials log once however often they're retried."""
+    aioclient_mock.post(UPS_TOKEN_URL, status=401, json={"error": "invalid_client"})
+    aioclient_mock.get(DHL_TRACK_URL, status=403, json={})
+    ups = UpsClient(session, "id", "secret")
+    dhl = DhlClient(session, "key")
+    caplog.set_level(logging.INFO)
+
+    for _ in range(3):
+        assert await ups.track("1Z") is None
+        assert await dhl.track("X") is None
+
+    assert _availability_logs(caplog) == [
+        ("INFO", "UPS is unavailable: could not get an OAuth token (HTTP 401)"),
+        ("INFO", "DHL is unavailable: API key rejected (HTTP 403)"),
+    ]
+
+
+async def test_oauth_outage_and_recovery(
+    session: aiohttp.ClientSession,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A token endpoint that's down logs once; the next good lookup logs the recovery."""
+    aioclient_mock.post(USPS_TOKEN_URL, exc=aiohttp.ClientError("down"))
+    client = UspsClient(session, "id", "secret")
+    caplog.set_level(logging.INFO)
+
+    assert await client.track("9400") is None
+    assert await client.track("9400") is None
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(USPS_TOKEN_URL, json=TOKEN)
+    aioclient_mock.get(USPS_TRACK_URL.format(number="9400"), json={"statusCategory": "Delivered"})
+    assert (await client.track("9400"))["delivery_status"] == "delivered"
+
+    assert _availability_logs(caplog) == [
+        ("INFO", f"USPS is unavailable: POST {USPS_TOKEN_URL} failed: ClientError('down')"),
+        ("INFO", "USPS is available again"),
+    ]
+    assert client.auth_failed is False

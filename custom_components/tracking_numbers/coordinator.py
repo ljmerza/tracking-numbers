@@ -101,6 +101,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # persist across poll cycles. Credentials are fixed per config entry (an
         # options change reloads the entry, recreating the coordinator).
         self._carrier_clients: dict[str, CarrierClient] | None = None
+        # Kept for the same reason, so an outage is logged once, not every scan
+        self._trackingmore_client: TrackingMoreClient | None = None
 
         # Get scan interval from options
         scan_interval_minutes = self._setting(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
@@ -662,7 +664,11 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         registered: dict[str, Any] = self.stored_data.setdefault(
             STORE_KEY_TRACKINGMORE, {}
         )
-        client = TrackingMoreClient(async_get_clientsession(self.hass), api_key)
+        if self._trackingmore_client is None:
+            self._trackingmore_client = TrackingMoreClient(
+                async_get_clientsession(self.hass), api_key
+            )
+        client = self._trackingmore_client
         status_by_number: dict[str, dict[str, Any]] = {}
 
         # 1) Register new numbers once (each costs a credit), capped per cycle.
