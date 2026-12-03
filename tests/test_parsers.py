@@ -614,6 +614,38 @@ CASES += [
     ("parse_litter_robot", "", "<p>Your order 1Z999 AA10123456784 shipped</p>", ["1Z999AA10123456784"]),
 ]
 
+CASES += [
+    # links() repeats each anchor and adds one without an href
+    ("parse_ups", "", links("https://www.ups.com/track?tracknum=1Z999AA10123456784&x=1"), ["1Z999AA10123456784"]),
+    (
+        "parse_moen",
+        "Your Moen order 778899 has shipped",
+        '<a href="">empty</a>'
+        '<a href="https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=OLD">9400111899223344556677</a>',
+        ["9400111899223344556677"],
+    ),
+    (
+        "parse_generic",
+        "",
+        "<p>1Z999AA10123456784 and 9400111899223344556677</p>",
+        ["1Z999AA10123456784", "9400111899223344556677"],
+    ),
+    (
+        "parse_thrift_books",
+        "Your order shipped",
+        '<a href=\'3D"https://thriftbooks.narvar.com/t"\'>Track my package</a>'
+        "<p>9400111899223344556677</p><p>again 9400111899223344556677</p>",
+        ["9400111899223344556677"],
+    ),
+    (
+        "parse_thrift_books",
+        "Your order shipped",
+        "<p>Your order number is below</p><p>Thanks</p><!-- 111111 -->"
+        "<style>.a{color:#888888;}</style><p>Ref 7654321</p>",
+        ["7654321"],
+    ),
+]
+
 EMPTY_BODY_PARSERS = ["parse_home_depot", "parse_litter_robot", "parse_thrift_books", "parse_chewy", "parse_house_of_noa", "parse_tcgplayer", "parse_dsw", "parse_smartest_house", "parse_stride_rite", "parse_alibaba", "parse_smartwings", "parse_steiff", "parse_sparkfun", "parse_navimow", "parse_mixbook", "parse_costway", "parse_cradlewise", "parse_walmart", "parse_giri_designs", "parse_inovelli"]
 
 
@@ -687,3 +719,101 @@ def test_litter_robot_helpers() -> None:
 
     assert litter_robot._extract_tracking_numbers("") == []
     assert litter_robot._matches_tracking("") is False
+
+
+def test_thrift_books_unquotes_href() -> None:
+    """A quoted-printable 3D"..." href is unwrapped before it's used."""
+    result = PARSERS["parse_thrift_books"](
+        email=email(
+            '<a href=\'3D"https://thriftbooks.narvar.com/t"\'>Track my package</a>'
+            "<p>9400111899223344556677</p>"
+        )
+    )
+    assert result[0]["link"] == "https://thriftbooks.narvar.com/t"
+
+
+def test_retailer_display_name() -> None:
+    """Known slugs get their display name, others are title-cased."""
+    assert parsers_list.retailer_display_name("") == "Unknown"
+    assert parsers_list.retailer_display_name("bh_photo") == "B&H Photo"
+    assert parsers_list.retailer_display_name("some-shop_name") == "Some Shop Name"
+
+
+@pytest.mark.parametrize(
+    ("link", "expected"),
+    [
+        (None, None),
+        ("   ", None),
+        ("https://www.ups.com/track?x=1", "UPS"),
+        ("tools.usps.com/go/TrackConfirmAction", "USPS"),
+        ("https://example.com/track", None),
+    ],
+)
+def test_carrier_from_link(link: str | None, expected: str | None) -> None:
+    """The carrier is read off the tracking link's host or path."""
+    assert parsers_list._carrier_from_link(link) == expected
+
+
+@pytest.mark.parametrize(
+    ("group", "email_domain", "carrier", "link"),
+    [
+        # A tracking "number" that is really a link
+        (
+            {"tracking_number": "https://www.fedex.com/fedextrack/?x=1"},
+            "",
+            "FedEx",
+            "https://www.fedex.com/fedextrack/?x=1",
+        ),
+        # Carrier from the link the parser found
+        (
+            {"tracking_number": "ABC123", "link": "https://tools.usps.com/go/x"},
+            "shop.example",
+            "USPS",
+            "https://tools.usps.com/go/x",
+        ),
+        # Carrier from the sending domain
+        ({"tracking_number": "ABC123"}, "ups.com", "UPS", "https://www.ups.com/track?loc=en_US&tracknum=ABC123"),
+        # Carrier from the number's shape
+        (
+            {"tracking_number": "9400111899223344556677"},
+            "",
+            "USPS",
+            "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=9400111899223344556677",
+        ),
+        (
+            {"tracking_number": "1Z999AA10123456784"},
+            "",
+            "UPS",
+            "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784",
+        ),
+        (
+            {"tracking_number": "123456789012"},
+            "",
+            "FedEx",
+            "https://www.fedex.com/apps/fedextrack/?tracknumbers=123456789012",
+        ),
+        # Digit runs no carrier regex knows, by length
+        ({"tracking_number": "1" * 30}, "", "USPS", "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=" + "1" * 30),
+        (
+            {"tracking_number": "1" * 27},
+            "",
+            "DHL",
+            "https://www.logistics.dhl/us-en/home/tracking/tracking-parcel.html?submit=1&tracking-id=" + "1" * 27,
+        ),
+        # Nothing to go on, falls back to the domain and a web search
+        ({"tracking_number": "ORDER-1"}, "shop.example", "shop.example", "https://www.google.com/search?q=ORDER-1"),
+        ({"tracking_number": "ORDER-1"}, "", "Unknown", "https://www.google.com/search?q=ORDER-1"),
+        # A USPS link missing its "=" gets the number filled in
+        (
+            {"tracking_number": "9400111899223344556677", "link": "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1"},
+            "",
+            "USPS",
+            "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=9400111899223344556677",
+        ),
+    ],
+)
+def test_find_carrier(group: dict[str, str], email_domain: str, carrier: str, link: str) -> None:
+    """Carrier and link come from the parser, the link, the domain or the number."""
+    pkg = parsers_list.find_carrier(group, email_domain)
+    assert pkg["carrier"] == carrier
+    assert pkg["link"] == link
