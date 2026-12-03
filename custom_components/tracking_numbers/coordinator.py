@@ -505,6 +505,9 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> list[dict[str, Any]]:
         """Dispatch status enrichment to the configured provider."""
         provider = self._status_provider()
+        if provider != STATUS_PROVIDER_TRACKINGMORE:
+            # A TrackingMore issue can't be fixed once another provider is in use
+            self._delete_trackingmore_issue()
         if provider == STATUS_PROVIDER_CARRIERS:
             return await self._enrich_with_carriers(packages)
         # Carrier issues can't be fixed by a provider that's no longer in use
@@ -646,6 +649,33 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
+    def _delete_trackingmore_issue(self) -> None:
+        """Delete this entry's TrackingMore issue."""
+        ir.async_delete_issue(
+            self.hass, DOMAIN, f"trackingmore_auth_failed_{self.entry_id}"
+        )
+
+    def _update_trackingmore_issue(self, client: TrackingMoreClient) -> None:
+        """Raise a repair issue when TrackingMore rejected the API key.
+
+        Like the carrier issues it's only deleted once TrackingMore accepted the
+        key, a scan that never asked TrackingMore anything leaves it alone.
+        """
+        if client.auth_failed is None:
+            return
+        if not client.auth_failed:
+            self._delete_trackingmore_issue()
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"trackingmore_auth_failed_{self.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="trackingmore_auth_failed",
+            translation_placeholders={"email": self.config[CONF_EMAIL]},
+        )
+
     async def _enrich_with_trackingmore(
         self, packages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
@@ -657,6 +687,8 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         api_key: str | None = self._setting(CONF_TRACKINGMORE_API_KEY, None)
         if not api_key:
+            # A cleared key can't be rejected anymore
+            self._delete_trackingmore_issue()
             return packages
 
         # Only real carriers we can map to a TrackingMore courier code; retailer
@@ -669,14 +701,26 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not trackable:
             return packages
 
-        registered: dict[str, Any] = self.stored_data.setdefault(
-            STORE_KEY_TRACKINGMORE, {}
-        )
         if self._trackingmore_client is None:
             self._trackingmore_client = TrackingMoreClient(
                 async_get_clientsession(self.hass), api_key
             )
         client = self._trackingmore_client
+        try:
+            return await self._track_with_trackingmore(trackable, packages, client)
+        finally:
+            self._update_trackingmore_issue(client)
+
+    async def _track_with_trackingmore(
+        self,
+        trackable: list[dict[str, Any]],
+        packages: list[dict[str, Any]],
+        client: TrackingMoreClient,
+    ) -> list[dict[str, Any]]:
+        """Register new numbers, batch-read the rest and write their status."""
+        registered: dict[str, Any] = self.stored_data.setdefault(
+            STORE_KEY_TRACKINGMORE, {}
+        )
         status_by_number: dict[str, dict[str, Any]] = {}
 
         # 1) Register new numbers once (each costs a credit), capped per cycle.
@@ -695,6 +739,9 @@ class TrackingNumbersCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             courier_code = TRACKINGMORE_COURIER_MAP[pkg["carrier_code"]]
             result = await client.create(number, courier_code)
             if result is None:
+                if client.auth_failed:
+                    # The other numbers would be turned down the same way
+                    break
                 continue  # failed; retry on a later cycle
             registered[number] = {"courier_code": courier_code}
             new_this_cycle += 1

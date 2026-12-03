@@ -120,10 +120,13 @@ rules:
   repair-issues:
     status: done
     comment: |
-      A repair issue is raised when a carrier rejects the API credentials. It only
-      goes away once that carrier accepts them again (a token or lookup works), or
-      when its credentials are cleared or the provider changes. A scan that never
-      asked the carrier anything leaves it alone. IMAP auth failures use reauth.
+      A repair issue is raised when a carrier rejects the API credentials or
+      TrackingMore rejects the API key, and a rejected key stops that scan from
+      registering any more numbers. It only goes away once that carrier or
+      TrackingMore accepts them again (a token or lookup works), or when they're
+      cleared or the provider changes. A scan that never asked it anything leaves
+      it alone. Deleting the entry deletes its issues. IMAP auth failures use
+      reauth.
   stale-devices:
     status: exempt
     comment: Each config entry has exactly one service device that goes away with the entry.

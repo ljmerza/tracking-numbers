@@ -117,6 +117,8 @@ async def test_remove_entry_clears_its_issues(
     for issue_id in (
         f"carrier_auth_failed_{mock_config_entry.entry_id}_ups",
         "carrier_auth_failed_other_entry_ups",
+        f"trackingmore_auth_failed_{mock_config_entry.entry_id}",
+        "trackingmore_auth_failed_other_entry",
     ):
         ir.async_create_issue(
             hass,
@@ -134,7 +136,11 @@ async def test_remove_entry_clears_its_issues(
     assert registry.async_get_issue(
         DOMAIN, f"carrier_auth_failed_{mock_config_entry.entry_id}_ups"
     ) is None
+    assert registry.async_get_issue(
+        DOMAIN, f"trackingmore_auth_failed_{mock_config_entry.entry_id}"
+    ) is None
     assert registry.async_get_issue(DOMAIN, "carrier_auth_failed_other_entry_ups")
+    assert registry.async_get_issue(DOMAIN, "trackingmore_auth_failed_other_entry")
 
 
 async def test_migrate_legacy_entry(

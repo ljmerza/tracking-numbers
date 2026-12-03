@@ -33,6 +33,9 @@ class TrackingMoreClient:
     def __init__(self, session: aiohttp.ClientSession, api_key: str) -> None:
         self._session = session
         self._api_key = api_key
+        # True when TrackingMore rejected the API key, False once it accepted
+        # it, None until a request has told us either way (repair issue)
+        self.auth_failed: bool | None = None
         self._availability = AvailabilityLog(_LOGGER, "TrackingMore")
 
     @property
@@ -68,11 +71,13 @@ class TrackingMoreClient:
         api_code = meta.get("code") if isinstance(meta, dict) else None
         if http_status in (401, 403) or api_code == 401:
             self._availability.failed(f"API key rejected (HTTP {http_status})")
+            self.auth_failed = True
             return None
         if http_status >= 500:
             self._availability.failed(f"HTTP {http_status}")
             return None
         self._availability.succeeded()
+        self.auth_failed = False
         return body if isinstance(body, dict) else None
 
     @staticmethod

@@ -592,7 +592,7 @@ async def test_trackingmore_enrichment(
         )
         for n in range(1, 4)
     )
-    client = MagicMock()
+    client = MagicMock(auth_failed=False)
     created = iter([{"status": "In Transit", "delivery_status": "transit", "estimated_delivery": "2026-11-06"}, {}, None])
     client.create = AsyncMock(side_effect=lambda *_: next(created))
     client.get = AsyncMock(return_value={})
@@ -641,6 +641,108 @@ async def test_trackingmore_without_key_or_trackable(
             [{"tracking_number": "X", "carrier_code": "amazon"}]
         ) == [{"tracking_number": "X", "carrier_code": "amazon"}]
     cls.assert_not_called()
+
+
+async def test_trackingmore_auth_failure_raises_issue(
+    hass: HomeAssistant,
+    mock_imap: MagicMock,
+    imap_messages: list[bytes],
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """A rejected key raises a repair issue, stops registering and clears once it works."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com",
+        data=dict(ENTRY_DATA),
+        options={"status_provider": "trackingmore", "trackingmore_api_key": "tm"},
+    )
+    imap_messages.extend(
+        make_email(
+            "UPS <mcinfo@ups.com>",
+            "x",
+            f'<a href="https://www.ups.com/track?tracknum=1Z999AA1012345{n:04d}&x">t</a>',
+        )
+        for n in range(1, 4)
+    )
+    create_url = f"{TRACKINGMORE_BASE_URL}/trackings/create"
+    aioclient_mock.post(create_url, status=401, json={"meta": {"code": 401}})
+
+    with patch("custom_components.tracking_numbers.coordinator.TRACKINGMORE_CREATE_DELAY", 0):
+        await setup_entry(hass, entry)
+        # Every unregistered number would be turned down, only the first is sent
+        assert aioclient_mock.call_count == 1
+        issue_id = f"trackingmore_auth_failed_{entry.entry_id}"
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.translation_key == "trackingmore_auth_failed"
+        assert issue.translation_placeholders == {"email": "user@example.com"}
+
+        # After a reload with TrackingMore down nothing was learned, the issue stays
+        aioclient_mock.clear_requests()
+        aioclient_mock.post(create_url, exc=aiohttp.ClientError("down"))
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+
+        aioclient_mock.clear_requests()
+        aioclient_mock.post(create_url, json={"meta": {"code": 201}, "data": {}})
+        aioclient_mock.get(f"{TRACKINGMORE_BASE_URL}/trackings/get", json={"data": []})
+        await entry.runtime_data.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert entry.runtime_data.stored_data["trackingmore"]
+
+
+@pytest.mark.parametrize(
+    "user_input",
+    [
+        {"status_provider": "none", "trackingmore_api_key": "tm"},
+        {"status_provider": "carriers", "trackingmore_api_key": "tm"},
+        {"status_provider": "trackingmore", "trackingmore_api_key": ""},
+    ],
+)
+async def test_trackingmore_issue_clears_when_key_is_dropped(
+    hass: HomeAssistant, mock_imap: MagicMock, user_input: dict[str, str]
+) -> None:
+    """Switching provider or clearing the key deletes the TrackingMore repair issue."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com",
+        data=dict(ENTRY_DATA),
+        options={"status_provider": "trackingmore", "trackingmore_api_key": "tm"},
+        minor_version=2,
+    )
+    client = MagicMock(auth_failed=True)
+    client.create = AsyncMock(return_value=None)
+    client.get = AsyncMock(return_value={})
+    other_issue = "trackingmore_auth_failed_other_entry"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        other_issue,
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="trackingmore_auth_failed",
+    )
+
+    with patch(
+        "custom_components.tracking_numbers.coordinator.TrackingMoreClient",
+        return_value=client,
+    ):
+        await setup_entry(hass, entry)
+        issue_id = f"trackingmore_auth_failed_{entry.entry_id}"
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": "status_provider"}
+        )
+        await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+        await hass.async_block_till_done()
+
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+    # Other entries' issues are left alone
+    assert registry.async_get_issue(DOMAIN, other_issue)
 
 
 @pytest.mark.parametrize(

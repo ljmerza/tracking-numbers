@@ -172,6 +172,10 @@
     "carrier_auth_failed": {
       "title": "{carrier} rejected the API credentials",
       "description": "The {carrier} API rejected the credentials set for the {email} Tracking Numbers account, so live delivery status for {carrier} packages is off. Update them under Settings → Devices & services → Tracking Numbers → Configure → Carrier API credentials (or clear them to stop using {carrier}). This issue goes away on the next successful lookup."
+    },
+    "trackingmore_auth_failed": {
+      "title": "TrackingMore rejected the API key",
+      "description": "TrackingMore rejected the API key set for the {email} Tracking Numbers account, so live delivery status is off. Update it under Settings → Devices & services → Tracking Numbers → Configure → Live status provider (or pick another provider). This issue goes away on the next successful lookup."
     }
   },
   "services": {

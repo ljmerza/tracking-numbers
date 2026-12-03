@@ -244,6 +244,7 @@ If your email password changes or the app password gets revoked Home Assistant w
 
 - **Invalid authentication** most providers need an app password instead of your normal one. Gmail, iCloud and Yahoo all have one under the account security settings.
 - **Carrier credentials rejected** shows up under Repairs when USPS, UPS, FedEx or DHL turns down the keys you entered. Fix them under **Configure → Carrier API credentials** and it clears on the next scan.
+- **TrackingMore key rejected** shows up under Repairs when TrackingMore turns down your API key, and no new tracking numbers get registered until it's fixed. Update the key under **Configure → Live status provider** and it clears after the next successful TrackingMore lookup. Clearing the key or switching the provider clears it too.
 - **A package is missing** the parser for that store probably doesn't recognize the email yet. Forward it to me and open an issue.
 - Download diagnostics from the integration page when opening an issue. Email addresses, passwords, API keys and tracking numbers are redacted.
 

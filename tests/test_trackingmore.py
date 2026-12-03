@@ -148,3 +148,51 @@ async def test_outage_logged_once(
         ("INFO", "TrackingMore is unavailable: GET /trackings/get failed: ClientError('down')"),
         ("INFO", "TrackingMore is available again"),
     ]
+
+
+async def test_auth_failed(
+    client: TrackingMoreClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """auth_failed is None until TrackingMore answers, then says whether it took the key."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMockResponse,
+    )
+
+    answers = iter(
+        [
+            (401, {"meta": {"code": 401}}),
+            (502, {"meta": {"code": 502}}),
+            aiohttp.ClientError("down"),
+            (200, {"meta": {"code": 4190, "message": "Invalid tracking number"}}),
+            (200, {"meta": {"code": 401, "message": "Unauthorized"}}),
+            (200, {"meta": {"code": 4016, "message": "Tracking No. already exists."}}),
+            (403, {}),
+        ]
+    )
+
+    async def respond(method: str, url: object, data: object) -> object:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
+        return AiohttpClientMockResponse("post", url, status=status, json=body)
+
+    aioclient_mock.post(CREATE_URL, side_effect=respond)
+    assert client.auth_failed is None
+
+    assert await client.create("1Z", "ups") is None
+    assert client.auth_failed is True
+    # A server error or no answer at all says nothing about the key
+    await client.create("1Z", "ups")
+    await client.create("1Z", "ups")
+    assert client.auth_failed is True
+    # Turning down the number means it took the key
+    assert await client.create("1Z", "ups") is None
+    assert client.auth_failed is False
+    # A 401 in the body counts too
+    await client.create("1Z", "ups")
+    assert client.auth_failed is True
+    assert await client.create("1Z", "ups") == {}
+    assert client.auth_failed is False
+    await client.create("1Z", "ups")
+    assert client.auth_failed is True
