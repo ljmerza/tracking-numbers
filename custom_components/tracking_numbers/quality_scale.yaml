@@ -138,8 +138,7 @@ rules:
   strict-typing:
     status: done
     comment: |
-      mypy --strict is clean (config in pyproject.toml) and the typed
-      TrackingNumbersConfigEntry is used everywhere. aioimaplib and mail-parser
-      don't ship py.typed so mypy treats them as Any (beautifulsoup4 does). The
-      rule only recommends a typed library, and core's .strict-typing lists its
-      own imap integration, which uses the same untyped aioimaplib.
+      mypy --strict is clean on the whole integration (config in pyproject.toml)
+      and the typed TrackingNumbersConfigEntry alias is used everywhere an entry
+      is passed around. aioimaplib and mail-parser don't ship py.typed or stubs
+      so mypy treats them as Any, beautifulsoup4 does ship py.typed.
