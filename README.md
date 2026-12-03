@@ -102,8 +102,25 @@ Install with [HACS](https://hacs.xyz/) by searching for Tracking Numbers, or cop
 | ssl         | boolean | **Optional** | `true` enable or disable SSL when using IMAP                          |
 | days_old    | number  | **Optional** | `30` how many days of emails to retrieve                              |
 | trackingmore_api_key | string | **Optional** | Enables live delivery status via [TrackingMore](https://www.trackingmore.com/). Leave blank to disable. |
-| scan_interval | number | **Optional** | `30` minutes between email scans (5-1440)                              |
 | max_packages | number | **Optional** | `100` most packages to keep on the sensor (10-500)                     |
+
+## Configure Options
+
+After setup the **Configure** button on the integration has three pages. Saving one reloads the account.
+
+| Page                    | Name                                    | `default` Description                                              |
+| ----------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| Scan settings           | days_old                                | `30` how many days of emails to scan                               |
+| Scan settings           | folder                                  | `INBOX` which folder to pull emails from                           |
+| Scan settings           | max_packages                            | `100` most packages to keep on the sensor (10-500)                 |
+| Live status provider    | status_provider                         | `None` where live status comes from, None, TrackingMore or Carrier-direct |
+| Live status provider    | trackingmore_api_key                    | TrackingMore API key, only used by the TrackingMore provider       |
+| Carrier API credentials | usps_client_id, usps_client_secret      | USPS consumer key and secret                                       |
+| Carrier API credentials | ups_client_id, ups_client_secret        | UPS client ID and secret                                           |
+| Carrier API credentials | fedex_client_id, fedex_client_secret    | FedEx API key and secret key                                       |
+| Carrier API credentials | dhl_api_key                             | DHL API key                                                        |
+
+The IMAP server, port and SSL setting are changed with **Reconfigure** and the password with reauthentication, see [Changing the Password or Server](#changing-the-password-or-server).
 
 ## Live Delivery Status (optional)
 
@@ -148,7 +165,9 @@ If you have a package that is not captured via email, call the `tracking_numbers
 
 ## Refresh
 
-Packages update on the scan interval but you can call `tracking_numbers.refresh` to check email right away. Pass a sensor's `entity_id` to only refresh that account or leave it empty to refresh every account.
+Email is scanned every 30 minutes. Call `tracking_numbers.refresh` to check email right away, pass a sensor's `entity_id` to only refresh that account or leave it empty to refresh every account.
+
+If you want your own schedule turn off **Enable polling for updates** in the entry's system options and call the action from an automation. Older versions had a scan interval setting, it's removed when you upgrade and the account goes back to 30 minutes.
 
 ## What You Get
 
@@ -156,7 +175,7 @@ Each email account gets one device with one sensor, `sensor.<email>_tracking_num
 
 ## How Data Updates
 
-Every scan logs into IMAP, pulls the last `days_old` days of email from the folder, runs every parser over it and then merges in your manual tracking numbers. If live status is turned on it's fetched in the same scan. Manual and hidden tracking numbers are saved to Home Assistant's storage so they survive restarts.
+Every 30 minutes the scan logs into IMAP, pulls the last `days_old` days of email from the folder, runs every parser over it and then merges in your manual tracking numbers. If live status is turned on it's fetched in the same scan. Manual and hidden tracking numbers are saved to Home Assistant's storage so they survive restarts.
 
 If the mailbox can't be reached the sensor goes unavailable until the next scan works, it doesn't wipe your packages.
 
