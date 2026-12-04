@@ -11,11 +11,11 @@ from aioimaplib import Response
 from freezegun.api import FrozenDateTimeFactory
 from mailparser import parse_from_bytes
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from .ha_testing import (
+    AiohttpClientMocker,
     MockConfigEntry,
     async_fire_time_changed,
 )
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import STATE_UNAVAILABLE

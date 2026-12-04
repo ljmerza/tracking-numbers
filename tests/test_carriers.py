@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator
 
 import aiohttp
 import pytest
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from .ha_testing import AiohttpClientMocker
 
 from homeassistant.core import HomeAssistant
 
@@ -135,7 +135,7 @@ async def test_oauth_refresh_on_401(
         return aioclient_mock_response({}, status=401)
 
     def aioclient_mock_response(body: dict, status: int = 200) -> object:
-        from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        from .ha_testing import (
             AiohttpClientMockResponse,
         )
 
@@ -191,7 +191,7 @@ async def test_fedex(session: aiohttp.ClientSession, aioclient_mock: AiohttpClie
     )
 
     async def track(*_: object) -> object:
-        from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        from .ha_testing import (
             AiohttpClientMockResponse,
         )
 
@@ -222,7 +222,7 @@ async def test_dhl(session: aiohttp.ClientSession, aioclient_mock: AiohttpClient
     }
 
     async def track(method: str, url: object, data: object) -> object:
-        from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        from .ha_testing import (
             AiohttpClientMockResponse,
         )
 
@@ -283,7 +283,7 @@ async def test_outage_logged_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """An unreachable carrier logs once at info, then once when it answers again."""
-    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    from .ha_testing import (
         AiohttpClientMockResponse,
     )
 
