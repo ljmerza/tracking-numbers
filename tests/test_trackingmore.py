@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator
 
 import aiohttp
 import pytest
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from .ha_testing import AiohttpClientMocker
 
 from homeassistant.core import HomeAssistant
 
@@ -81,7 +81,7 @@ async def test_get_batches_and_shapes(
     )
 
     async def respond(*_: object) -> object:
-        from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        from .ha_testing import (
             AiohttpClientMockResponse,
         )
 
@@ -107,7 +107,7 @@ async def test_outage_logged_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """An outage or a rejected key logs once at info, the recovery once more."""
-    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    from .ha_testing import (
         AiohttpClientMockResponse,
     )
 
@@ -154,7 +154,7 @@ async def test_auth_failed(
     client: TrackingMoreClient, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """auth_failed is None until TrackingMore answers, then says whether it took the key."""
-    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    from .ha_testing import (
         AiohttpClientMockResponse,
     )
 

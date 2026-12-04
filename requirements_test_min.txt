@@ -1,0 +1,7 @@
+# Oldest supported Home Assistant (hacs.json: 2025.2.0).
+# pytest-homeassistant-custom-component 0.13.210 pins homeassistant==2025.2.0.
+# aioimaplib and beautifulsoup4 match what that release ships.
+-r requirements.txt
+pytest-homeassistant-custom-component==0.13.210
+aioimaplib==2.0.1
+beautifulsoup4==4.12.3

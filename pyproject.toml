@@ -1,16 +1,21 @@
 # Dev tooling only. The integration itself ships from custom_components/ through HACS.
 #
-#   uv venv && uv pip install -r requirements_test.txt
+#   uv venv -p 3.14 && uv pip install -r requirements_test.txt
 #   .venv/bin/pytest
 #   .venv/bin/mypy
 #   .venv/bin/ruff check custom_components tests
+#
+# The oldest supported Home Assistant (2025.2.0, Python 3.13):
+#
+#   uv run --no-project --python 3.13 --with-requirements requirements_test_min.txt pytest
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov=custom_components.tracking_numbers --cov-report=term-missing"
+# -p no:respx: pytest-homeassistant installs its httpx alias before respx is imported.
+addopts = "-p no:respx --cov=custom_components.tracking_numbers --cov-report=term-missing"
 
 [tool.coverage.run]
 source = ["custom_components/tracking_numbers"]

@@ -1,4 +1,10 @@
+# Latest Home Assistant the suite is checked against. pytest-homeassistant's
+# version is the Home Assistant version it pins (homeassistant==2026.12.0).
+# aioimaplib and beautifulsoup4 match what that release ships.
 -r requirements.txt
-pytest-homeassistant-custom-component==0.13.375
+pytest-homeassistant==2026.12.0
+pytest-cov==7.1.0
+aioimaplib==2.0.3
+beautifulsoup4==4.15.0
 mypy==2.4.1
 ruff==0.17.6

@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from aioimaplib import AUTH, LOGOUT, NONAUTH, SELECTED, Response
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha_testing import MockConfigEntry
 
 from custom_components.tracking_numbers.const import (
     CONF_DAYS_OLD,
