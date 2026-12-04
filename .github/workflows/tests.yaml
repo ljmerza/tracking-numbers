@@ -1,0 +1,55 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: Pytest (HA ${{ matrix.ha }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # The oldest supported Home Assistant (hacs.json) and the latest the suite is pinned to.
+      # Each requirements file pins the test harness, which pins homeassistant.
+      matrix:
+        include:
+          - ha: "2025.2.0"
+            python: "3.13"
+            requirements: requirements_test_min.txt
+          - ha: "2026.12.0"
+            python: "3.14"
+            requirements: requirements_test.txt
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: >-
+          uv run --no-project --python ${{ matrix.python }}
+          --with-requirements ${{ matrix.requirements }}
+          pytest
+
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      # Same ruff as requirements_test.txt.
+      - run: uvx ruff@0.17.6 check custom_components tests
+
+  mypy:
+    name: Mypy (strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      # Settings are in pyproject.toml. Latest HA only: older HA's stubs don't type-check clean.
+      - run: >-
+          uv run --no-project --python 3.14
+          --with-requirements requirements_test.txt
+          mypy
