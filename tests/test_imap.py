@@ -297,7 +297,7 @@ class FakeImapServer:
             await writer.drain()
 
 
-@pytest.mark.enable_socket
+@pytest.mark.usefixtures("socket_enabled")
 async def test_fetch_over_the_wire() -> None:
     """The real aioimaplib client against a fake server, no mocks."""
     trap = make_email(
@@ -342,7 +342,7 @@ def _assert_task_exceptions_retrieved(caplog: pytest.LogCaptureFixture) -> None:
     assert "exception was never retrieved" not in caplog.text
 
 
-@pytest.mark.enable_socket
+@pytest.mark.usefixtures("socket_enabled")
 async def test_connection_refused(caplog: pytest.LogCaptureFixture) -> None:
     """A refused connection fails right away with the real error, not a timeout."""
     with socket.socket() as sock:
@@ -364,7 +364,7 @@ async def test_connection_refused(caplog: pytest.LogCaptureFixture) -> None:
     _assert_task_exceptions_retrieved(caplog)
 
 
-@pytest.mark.enable_socket
+@pytest.mark.usefixtures("socket_enabled")
 async def test_server_never_says_hello(caplog: pytest.LogCaptureFixture) -> None:
     """A server that accepts but never greets times out and the socket is closed."""
     closed = asyncio.Event()
